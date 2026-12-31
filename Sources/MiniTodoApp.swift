@@ -16,6 +16,7 @@ struct MiniTodoApp {
 @MainActor
 final class GlassWindow: NSWindow {
     var isBubble = false
+    weak var transitionLayer: CALayer?
     var onBubbleClick: (() -> Void)?
     var onHeaderDoubleClick: (() -> Void)?
     var onDragEnd: (() -> Void)?
@@ -73,6 +74,7 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
     private var board: GlassWindow?
     private var bubble: GlassWindow?
     private var collapsed = false
+    private var transitioning = false
     private var anchor = NSPoint.zero
     private var defaults: UserDefaults { .standard }
     @Published var pinned = UserDefaults.standard.object(forKey: "glassPinned") as? Bool ?? true {
@@ -132,10 +134,12 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
         surface.layer?.masksToBounds = true
         let content = NSHostingView(rootView: view.preferredColorScheme(.light))
         content.sizingOptions = []
+        content.wantsLayer = true
         content.frame = bounds
         content.autoresizingMask = [.width, .height]
         surface.addSubview(content)
         win.contentView = surface
+        win.transitionLayer = content.layer
         win.onDragEnd = { [weak self, weak win] in
             guard let self, let win else { return }
             self.anchor = NSPoint(x: win.frame.maxX, y: win.frame.maxY)
@@ -156,12 +160,72 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
 
     private func show(small: Bool) {
         collapsed = small
+        guard !transitioning, let board, let bubble else { return }
         reposition()
         let next = small ? bubble : board
-        (small ? board : bubble)?.orderOut(nil)
-        if small { next?.orderFrontRegardless() }
-        else { next?.makeKeyAndOrderFront(nil) }
-        next?.invalidateShadow()
+        let previous = small ? board : bubble
+        if previous.isVisible, let card = board.transitionLayer, let dot = bubble.transitionLayer {
+            transitioning = true
+            board.ignoresMouseEvents = true
+            board.hasShadow = false
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                previous.orderOut(nil)
+                card.removeAnimation(forKey: "shrink")
+                card.removeAnimation(forKey: "fade")
+                dot.removeAnimation(forKey: "fade")
+                board.hasShadow = true
+                board.ignoresMouseEvents = false
+                next.invalidateShadow()
+                guard let self else { return }
+                self.transitioning = false
+                // 快速连续按 ⌘M 时，完成当前动效后再切换到最后请求的状态。
+                if self.collapsed != small { self.show(small: self.collapsed) }
+            }
+
+            animateTransition(toBubble: small, card: card, dot: dot,
+                              boardFrame: board.frame, bubbleFrame: bubble.frame)
+            CATransaction.commit()
+        } else {
+            previous.orderOut(nil)
+        }
+        if small { next.orderFrontRegardless() }
+        else { next.makeKeyAndOrderFront(nil) }
+        next.invalidateShadow()
+    }
+
+    private func animateTransition(toBubble small: Bool, card: CALayer, dot: CALayer,
+                                   boardFrame: CGRect, bubbleFrame: CGRect) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        CATransaction.setAnimationDuration(reduceMotion ? 0.14 : (small ? 0.28 : 0.30))
+
+        // 只缩放内容图层，避免窗口变小时文字重新排版。靠近屏幕边缘时以圆点实际位置为准。
+        if !reduceMotion {
+            let scale = min(bubbleFrame.width / boardFrame.width, bubbleFrame.height / boardFrame.height)
+            let target = CGAffineTransform(
+                a: scale, b: 0, c: 0, d: scale,
+                tx: bubbleFrame.midX - boardFrame.minX - boardFrame.width * scale / 2,
+                ty: bubbleFrame.midY - boardFrame.minY - boardFrame.height * scale / 2)
+            let compact = CATransform3DMakeAffineTransform(target)
+            let shrink = CABasicAnimation(keyPath: "transform")
+            shrink.fromValue = small ? CATransform3DIdentity : compact
+            shrink.toValue = small ? compact : CATransform3DIdentity
+            shrink.timingFunction = small ? CAMediaTimingFunction(controlPoints: 0.42, 0, 0.36, 1)
+                                          : CAMediaTimingFunction(controlPoints: 0.20, 0.76, 0.26, 1)
+            shrink.fillMode = .both
+            shrink.isRemovedOnCompletion = false
+            card.add(shrink, forKey: "shrink")
+        }
+
+        // 清单接近圆点大小时再交叉淡化。
+        for (layer, appearing) in [(card, !small), (dot, small)] {
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = appearing ? [0, 0, 1, 1] : [1, 1, 0, 0]
+            fade.keyTimes = reduceMotion ? [0, 0.05, 0.95, 1] : (small ? [0, 0.52, 0.94, 1] : [0, 0.01, 0.30, 1])
+            fade.fillMode = .both
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "fade")
+        }
     }
 
     @objc func collapse() { show(small: true) }
