@@ -75,7 +75,65 @@ struct StoreTests {
         let clean = try TodoViewModel(directory:root.appending(path:"clean"))
         precondition(clean.todos.isEmpty && clean.groups.count == 4)
         try testClearing(at: root.appending(path: "clearing"))
+        try testCountdowns(at: root.appending(path: "countdowns"))
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
+    }
+
+    @MainActor private static func testCountdowns(at directory: URL) throws {
+        let start = Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down))
+        do {
+            let model = try TodoViewModel(directory: directory)
+            for _ in 0..<2 {
+                model.draft = "同名计时任务"
+                precondition(model.add())
+            }
+            let first = model.todos[0], second = model.todos[1]
+            precondition(first.countdownSeconds == 25 * 60 && first.accumulatedSeconds == 0)
+            for invalid in [-1, 0, 100 * 3600] {
+                precondition(!model.setCountdown(first, seconds: invalid))
+            }
+            precondition(model.setCountdown(first, seconds: 60))
+            model.startCountdown(first, at: start)
+            model.startCountdown(second, at: start)
+            model.startCountdown(first, at: start.addingTimeInterval(5))
+            precondition(!model.setCountdown(first, seconds: 1))
+            precondition(first.elapsed(at: start.addingTimeInterval(-1)) == 0)
+            model.stopCountdown(first, at: start.addingTimeInterval(15.5))
+            model.stopCountdown(first, at: start.addingTimeInterval(30))
+            precondition(first.accumulatedSeconds == 15.5 && first.countdownStartedAt == nil)
+            precondition(second.elapsed(at: start.addingTimeInterval(30)) == 30)
+
+            precondition(model.setCountdown(first, seconds: 10))
+            model.startCountdown(first, at: start.addingTimeInterval(40))
+            model.finishExpiredCountdowns(at: start.addingTimeInterval(49))
+            precondition(first.countdownStartedAt != nil)
+            model.finishExpiredCountdowns(at: start.addingTimeInterval(55))
+            precondition(first.accumulatedSeconds == 25.5 && first.countdownStartedAt == nil)
+            precondition(second.countdownStartedAt == start && second.accumulatedSeconds == 0)
+            // 模拟退出后到期，下一次启动时应只补记一轮。
+            model.startCountdown(first, at: start.addingTimeInterval(-120))
+        }
+        do {
+            let model = try TodoViewModel(directory: directory)
+            let first = model.todos[0], second = model.todos[1]
+            precondition(first.countdownSeconds == 10 && first.accumulatedSeconds == 35.5)
+            precondition(first.countdownStartedAt == nil && first.status == .pending)
+            precondition(second.countdownStartedAt == start)
+            precondition(model.edit(second, title: "改名", groupID: model.groups[0].uuid, state: .pending))
+            precondition(second.countdownStartedAt == start)
+            model.stopCountdown(second, at: start.addingTimeInterval(35))
+            precondition(second.accumulatedSeconds == 35)
+            for status in [TodoStatus.deferred, .completed, .cancelled] {
+                model.startCountdown(first, at: start.addingTimeInterval(-5))
+                let before = first.accumulatedSeconds
+                model.move(first, to: status)
+                precondition(first.countdownStartedAt == nil && first.accumulatedSeconds >= before + 5)
+            }
+            precondition(model.errorMessage == nil)
+        }
+        let reopened = try TodoViewModel(directory: directory)
+        precondition(reopened.todos[1].accumulatedSeconds == 35 && reopened.todos[1].countdownStartedAt == nil)
+        print("PASS: timer settings, independent runs, early stop, repeat, expiry, reopen and status changes")
     }
 
     @MainActor private static func testClearing(at directory: URL) throws {

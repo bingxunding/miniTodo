@@ -6,6 +6,7 @@ import SwiftData
 final class TodoViewModel: ObservableObject {
     private let container: ModelContainer
     private var db: ModelContext { container.mainContext }
+    private var deadlineTimer: Timer?
     @Published private(set) var todos: [TodoItem] = []
     @Published private(set) var groups: [TodoGroup] = []
     @Published var tab: TodoStatus = .pending
@@ -17,7 +18,10 @@ final class TodoViewModel: ObservableObject {
     init(directory: URL) throws {
         container = try TodoDatabase.open(at: directory)
         try refresh()
+        finishExpiredCountdowns()
     }
+
+    deinit { deadlineTimer?.invalidate() }
 
     private func refresh() throws {
         let newTodos = try db.fetch(FetchDescriptor<TodoItem>(sortBy: [SortDescriptor(\.position, order: .reverse)]))
@@ -32,6 +36,7 @@ final class TodoViewModel: ObservableObject {
             changes()
             try db.save()
             try refresh()
+            scheduleNextDeadline()
             return true
         } catch {
             db.rollback()
@@ -39,6 +44,44 @@ final class TodoViewModel: ObservableObject {
             errorMessage = "清单更新失败。\n\(error.localizedDescription)"
             return false
         }
+    }
+
+    @discardableResult
+    func setCountdown(_ item: TodoItem, seconds: Int) -> Bool {
+        guard item.countdownStartedAt == nil, (1..<(100 * 3600)).contains(seconds) else { return false }
+        return commit { item.countdownSeconds = seconds }
+    }
+
+    func startCountdown(_ item: TodoItem, at now: Date = .now) {
+        guard item.countdownStartedAt == nil else { return }
+        commit { item.countdownStartedAt = now }
+    }
+
+    func stopCountdown(_ item: TodoItem, at now: Date = .now) {
+        guard item.countdownStartedAt != nil else { return }
+        commit { item.finishCountdown(at: now) }
+    }
+
+    func finishExpiredCountdowns(at now: Date = .now) {
+        let expired = todos.filter { item in
+            guard let deadline = item.countdownDeadline else { return false }
+            return deadline <= now
+        }
+        guard !expired.isEmpty else { scheduleNextDeadline(); return }
+        commit {
+            for item in expired { item.finishCountdown(at: now) }
+        }
+    }
+
+    // 所有任务共用一个到期提醒。每秒的显示由视图刷新，不需要反复写入数据库。
+    private func scheduleNextDeadline() {
+        deadlineTimer?.invalidate()
+        guard let next = todos.compactMap(\.countdownDeadline).min() else { return }
+        let timer = Timer(fire: next, interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.finishExpiredCountdowns() }
+        }
+        deadlineTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func group(_ id: UUID?) -> TodoGroup? {

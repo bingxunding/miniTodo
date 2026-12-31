@@ -23,11 +23,32 @@ final class TodoItem {
     var completedFrom: String?
     var groupID: UUID?
     var position: Int
+    var countdownSeconds: Int = 1500
+    var countdownStartedAt: Date?
+    private(set) var accumulatedSeconds: TimeInterval = 0
+
+    var countdownDeadline: Date? {
+        countdownStartedAt?.addingTimeInterval(TimeInterval(countdownSeconds))
+    }
+
+    func elapsed(at now: Date) -> TimeInterval {
+        guard let start = countdownStartedAt else { return 0 }
+        return min(TimeInterval(countdownSeconds), max(0, now.timeIntervalSince(start)))
+    }
+
+    func finishCountdown(at now: Date) {
+        accumulatedSeconds += elapsed(at: now)
+        countdownStartedAt = nil
+    }
+
     var status: TodoStatus {
         get { TodoStatus(rawValue: state) ?? .pending }
         set {
             let previous = status
             guard previous != newValue else { return }
+            if newValue != .pending && countdownStartedAt != nil {
+                finishCountdown(at: .now)
+            }
             if newValue == .completed && (previous == .pending || previous == .deferred) {
                 completedFrom = previous.rawValue
             } else {

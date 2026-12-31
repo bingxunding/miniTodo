@@ -7,6 +7,7 @@ enum Palette {
     static let quiet = ink.opacity(0.63)
     static let tint = Color(red: 0.54, green: 0.32, blue: 0.22)
     static let done = Color(red: 0.04, green: 0.44, blue: 0.30)
+    static let timer = Color(red: 0.09, green: 0.32, blue: 0.58)
 }
 
 struct Frost: View {
@@ -40,6 +41,7 @@ struct MiniBubble: View {
 
 enum Editor {
     case task(TodoItem)
+    case countdown(TodoItem)
     case group(TodoGroup?)
     case eraseTask(TodoItem)
     case eraseGroup(TodoGroup)
@@ -87,6 +89,9 @@ struct Board: View {
                 .strokeBorder(.white.opacity(0.57), lineWidth: 1.1).allowsHitTesting(false)
         }
         .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            model.finishExpiredCountdowns()
+        }
         .alert("无法保存", isPresented: Binding(get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } })) {
             Button("知道了") {}

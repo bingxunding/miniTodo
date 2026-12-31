@@ -9,6 +9,7 @@ struct TaskLine: View {
     var body: some View {
         let cancelled = item.status == .cancelled
         let complete = item.status == .completed
+        let pending = model.tab == .pending
         let deferred = model.tab == .deferred
         let canClear = model.canClear(item)
         HStack(alignment: .firstTextBaseline, spacing: 9) {
@@ -23,14 +24,16 @@ struct TaskLine: View {
             }
             .help(cancelled || complete ? "恢复到待办" : "标为已完成")
             .accessibilityLabel(cancelled || complete ? "恢复到待办" : "标为已完成")
-            Text(item.title).font(.system(size: 14))
-                .strikethrough(complete || cancelled)
-                .foregroundStyle(complete || cancelled ? Palette.quiet : Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { editor = .task(item) }
-                .help("双击编辑，右键更改状态或分类")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.system(size: 14))
+                    .strikethrough(complete || cancelled)
+                    .foregroundStyle(complete || cancelled ? Palette.quiet : Palette.ink)
+                CountdownReadout(item: item, showCountdown: pending)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { editor = .task(item) }
+            .help("双击编辑，右键更改状态或分类")
             if canClear {
                 Button { model.clearCompleted([item]) } label: {
                     Image(systemName: "archivebox")
@@ -41,7 +44,8 @@ struct TaskLine: View {
                 .help("清除这条任务，记录保留在“已完成”")
                 .accessibilityLabel("清除已完成任务：\(item.title)")
             }
-            if model.tab == .pending || deferred {
+            if pending { countdownButtons }
+            if pending || deferred {
                 Button { model.move(item, to: deferred ? .pending : .deferred) } label: {
                     Image(systemName: deferred ? "play" : "pause")
                         .font(.system(size: 12, weight: .medium)).frame(width: 17)
@@ -64,7 +68,8 @@ struct TaskLine: View {
             .accessibilityLabel(cancelled ? "永久删除" : "移入已取消")
         }
         .buttonStyle(.plain)
-        .padding(.vertical, 5).frame(minHeight: 29)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 5)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .contextMenu {
@@ -90,8 +95,69 @@ struct TaskLine: View {
         }
     }
 
+    private var countdownButtons: some View {
+        let running = item.countdownStartedAt != nil
+        return HStack(spacing: 2) {
+            Button { editor = .countdown(item) } label: {
+                Image(systemName: "timer")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.quiet)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .disabled(running)
+            .help(running ? "结束本次倒计时后可调整时长" : "设置倒计时时长")
+            .accessibilityLabel("设置倒计时")
+            Button {
+                if running { model.stopCountdown(item) }
+                else { model.startCountdown(item) }
+            } label: {
+                Image(systemName: running ? "stop.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(running ? Color(red: 0.75, green: 0.20, blue: 0.15) : Palette.timer)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .help(running ? "提前结束，累计实际用时" : "开始倒计时")
+            .accessibilityLabel(running ? "结束倒计时" : "开始倒计时")
+        }
+    }
+
     private func changeGroup(_ id: UUID?) {
         model.edit(item, title: item.title, groupID: id, state: item.status)
+    }
+}
+
+private struct CountdownReadout: View {
+    let item: TodoItem
+    let showCountdown: Bool
+
+    var body: some View {
+        if let start = item.countdownStartedAt {
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                readout(elapsed: item.elapsed(at: context.date), running: true)
+            }
+        } else {
+            readout(elapsed: 0, running: false)
+        }
+    }
+
+    private func readout(elapsed: TimeInterval, running: Bool) -> some View {
+        let total = Int(item.accumulatedSeconds + elapsed)
+        let remaining = item.countdownSeconds - Int(elapsed)
+        return HStack(spacing: 6) {
+            Text("累计 \(time(total))").foregroundStyle(Palette.timer)
+            if showCountdown {
+                Text("·").foregroundStyle(Palette.quiet)
+                Text(running ? "剩余 \(time(remaining))" : "设定 \(time(remaining))")
+                    .foregroundStyle(running ? Palette.done : Palette.quiet)
+            }
+        }
+        .font(.system(size: 11, weight: .medium).monospacedDigit())
+        .lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    private func time(_ seconds: Int) -> String {
+        let minutes = String(format: "%02d:%02d", seconds / 60 % 60, seconds % 60)
+        return seconds >= 3600 ? "\(seconds / 3600):\(minutes)" : minutes
     }
 }
 
@@ -102,11 +168,23 @@ struct EditorCard: View {
     @State private var title = ""
     @State private var category: UUID?
     @State private var status: TodoStatus = .pending
+    @State private var hours = "0"
+    @State private var minutes = "0"
+    @State private var seconds = "0"
     @FocusState private var editing: Bool
+
+    private var duration: Int? {
+        guard let h = Int(hours.isEmpty ? "0" : hours), (0...99).contains(h),
+              let m = Int(minutes.isEmpty ? "0" : minutes), (0...59).contains(m),
+              let s = Int(seconds.isEmpty ? "0" : seconds), (0...59).contains(s) else { return nil }
+        let value = h * 3600 + m * 60 + s
+        return value > 0 ? value : nil
+    }
 
     private var valid: Bool {
         switch editor {
         case .task: return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .countdown: return duration != nil
         case .group(let group): return model.groupNameValid(title, except: group)
         default: return true
         }
@@ -134,6 +212,24 @@ struct EditorCard: View {
                 Picker("状态", selection: $status) {
                     ForEach(TodoStatus.allCases) { tab in Text(tab.rawValue).tag(tab) }
                 }.pickerStyle(.segmented).labelsHidden()
+            case .countdown(let item):
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("设置倒计时").font(.headline)
+                    Text(item.title).font(.callout).foregroundStyle(Palette.quiet).lineLimit(2)
+                }
+                HStack(spacing: 8) {
+                    durationField("小时", $hours)
+                    durationField("分", $minutes)
+                    durationField("秒", $seconds)
+                }
+                HStack(spacing: 6) {
+                    ForEach([5, 15, 25, 45], id: \.self) { value in
+                        Button("\(value) 分钟") { setDuration(value * 60) }
+                    }
+                }.controlSize(.small)
+                if !valid {
+                    Text("至少 1 秒，小时填 0–99，分和秒填 0–59。").font(.caption).foregroundStyle(.red)
+                }
             case .group(let group):
                 Text(group == nil ? "新建分类" : "重命名分类").font(.headline)
                 entry("分类名称")
@@ -166,11 +262,30 @@ struct EditorCard: View {
                 status = item.status
                 category = item.groupID
                 editing = true
+            case .countdown(let item):
+                setDuration(item.countdownSeconds)
             case .group(let group):
                 title = group?.title ?? ""
                 editing = true
             default: break
             }
+        }
+    }
+
+    private func setDuration(_ value: Int) {
+        hours = String(value / 3600)
+        minutes = String(value / 60 % 60)
+        seconds = String(value % 60)
+    }
+
+    private func durationField(_ unit: String, _ value: Binding<String>) -> some View {
+        HStack(spacing: 4) {
+            TextField("0", text: value)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.center)
+                .accessibilityLabel(unit)
+                .onSubmit { if valid { apply() } }
+            Text(unit).fixedSize()
         }
     }
 
@@ -185,6 +300,8 @@ struct EditorCard: View {
         switch editor {
         case .task(let item):
             guard model.edit(item, title: title, groupID: category, state: status) else { return }
+        case .countdown(let item):
+            guard let duration, model.setCountdown(item, seconds: duration) else { return }
         case .group(let group):
             guard model.saveGroup(group, text: title) else { return }
         case .eraseGroup(let group): model.removeGroup(group)
