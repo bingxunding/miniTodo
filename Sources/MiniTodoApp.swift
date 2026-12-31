@@ -17,6 +17,7 @@ struct MiniTodoApp {
 final class GlassWindow: NSWindow {
     var isBubble = false
     var onBubbleClick: (() -> Void)?
+    var onHeaderDoubleClick: (() -> Void)?
     var onDragEnd: (() -> Void)?
     private var start: (mouse: NSPoint, origin: NSPoint)?
     private var dragged = false
@@ -45,6 +46,7 @@ final class GlassWindow: NSWindow {
             start = nil
             if dragged { onDragEnd?() }
             else if isBubble { onBubbleClick?() }
+            else if event.clickCount == 2 { onHeaderDoubleClick?() }
             return
         }
         super.sendEvent(event)
@@ -104,6 +106,7 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
         }
         board = makeWindow(view: Board(model: model, controller: self),
                            size: WindowGeometry.board(in: visible), small: false)
+        board?.onHeaderDoubleClick = { [weak self] in self?.collapse() }
         bubble = makeWindow(view: MiniBubble(controller: self), size: WindowGeometry.bubble, small: true)
         bubble?.onBubbleClick = { [weak self] in self?.expand() }
         show(small: false)

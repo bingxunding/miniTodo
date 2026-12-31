@@ -98,6 +98,7 @@ struct Board: View {
             TimelineView(.everyMinute) { ctx in
                 Text(Self.date.string(from: ctx.date))
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.quiet)
+                    .help("双击收起清单，拖动可移动窗口")
             }
             HStack {
                 Menu {
@@ -124,12 +125,12 @@ struct Board: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("更多设置").help("分类管理和窗口设置")
                 Spacer()
-                Button(action: controller.collapse) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11, weight: .semibold)).frame(width: 23, height: 23)
+                Button { NSApp.terminate(nil) } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 12, weight: .semibold)).frame(width: 23, height: 23)
                         .background(.white.opacity(0.29), in: Circle())
                         .overlay(Circle().strokeBorder(.white.opacity(0.46)))
-                }.buttonStyle(.plain).help("收起为小圆点  ⌘M").accessibilityLabel("收起为小圆点")
+                }.buttonStyle(.plain).help("退出 MiniTodo  ⌘Q").accessibilityLabel("退出 MiniTodo")
             }.foregroundStyle(Palette.quiet)
         }
     }
@@ -165,17 +166,26 @@ struct Board: View {
 
     @ViewBuilder private var list: some View {
         if model.todos.contains(where: { model.isVisible($0) }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 11) {
-                    ForEach(model.groups, id: \.uuid) { group in
-                        section(group)
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 11) {
+                            ForEach(model.groups, id: \.uuid) { group in
+                                section(group)
+                            }
+                            section(nil)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        // 只让最后一条任务下方的空白响应双击，保留任务的双击编辑。
+                        Spacer(minLength: 0)
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2, perform: controller.collapse)
                     }
-                    section(nil)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: viewport.size.height, alignment: .top)
+                }
+                .scrollIndicators(.never)
+                .id(model.tab)
             }
-            .scrollIndicators(.never)
-            .id(model.tab)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "checklist").font(.system(size: 27, weight: .light))
@@ -185,6 +195,8 @@ struct Board: View {
                 }
             }.foregroundStyle(Palette.quiet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2, perform: controller.collapse)
         }
     }
 
