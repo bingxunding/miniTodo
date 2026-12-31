@@ -66,6 +66,8 @@ struct Board: View {
                 header.frame(height: 52)
                 tabs
                 list.padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { typing = false })
                 input
             }
             .padding(.horizontal, 21).padding(.bottom, 17)
@@ -227,9 +229,10 @@ struct Board: View {
             TextField("", text: $model.draft)
                 .accessibilityLabel("添加待办")
                 .font(.system(size: 14)).textFieldStyle(.plain)
+                .tint(Palette.ink)
                 .focused($typing).onSubmit(add)
                 .overlay(alignment: .leading) {
-                    if model.draft.isEmpty {
+                    if !typing && model.draft.isEmpty {
                         Text("添加待办").font(.system(size: 14))
                             .foregroundStyle(Palette.brown.opacity(0.55)).allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -260,7 +263,14 @@ struct Board: View {
             }.buttonStyle(.plain).accessibilityLabel("添加待办").help("添加待办  ↵")
         }
         .padding(.leading, 13).padding(.trailing, 1).frame(height: 42)
-        .background(Palette.brown.opacity(0.055), in: RoundedRectangle(cornerRadius: 11))
+        .background {
+            Button { typing = true } label: {
+                RoundedRectangle(cornerRadius: 11).fill(Palette.brown.opacity(0.055))
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .accessibilityHidden(true)
+        }
         .overlay(RoundedRectangle(cornerRadius: 11)
             .strokeBorder(.white.opacity(typing ? 0.54 : 0.12), lineWidth: 1)
             .allowsHitTesting(false))
