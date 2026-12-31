@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "MiniTodo · 编译并运行",
+      "type": "shell",
+      "command": "xcodebuild -project MiniTodo.xcodeproj -scheme MiniTodo -configuration Debug -destination 'platform=macOS' -derivedDataPath .build build && open .build/Build/Products/Debug/MiniTodo.app",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": { "executable": "/bin/zsh", "args": ["-c"] }
+      },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    }
+  ]
+}
