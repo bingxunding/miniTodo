@@ -4,6 +4,7 @@ struct TaskLine: View {
     let item: TodoItem
     @ObservedObject var model: TodoViewModel
     @Binding var editor: Editor?
+    let showCountdown: () -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -98,18 +99,23 @@ struct TaskLine: View {
     private var countdownButtons: some View {
         let running = item.countdownStartedAt != nil
         return HStack(spacing: 2) {
-            Button { editor = .countdown(item) } label: {
-                Image(systemName: "timer")
+            Button {
+                if running { showCountdown() }
+                else { editor = .countdown(item) }
+            } label: {
+                Image(systemName: running ? "arrow.up.left.and.arrow.down.right" : "timer")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Palette.quiet)
                     .frame(width: 22, height: 22).contentShape(Rectangle())
             }
-            .disabled(running)
-            .help(running ? "结束本次倒计时后可调整时长" : "设置倒计时时长")
-            .accessibilityLabel("设置倒计时")
+            .help(running ? "显示翻页时钟" : "设置倒计时时长")
+            .accessibilityLabel(running ? "显示翻页时钟" : "设置倒计时")
             Button {
                 if running { model.stopCountdown(item) }
-                else { model.startCountdown(item) }
+                else {
+                    model.startCountdown(item)
+                    showCountdown()
+                }
             } label: {
                 Image(systemName: running ? "stop.circle.fill" : "play.circle.fill")
                     .font(.system(size: 16))
@@ -131,7 +137,9 @@ private struct CountdownReadout: View {
     let showCountdown: Bool
 
     var body: some View {
-        if let start = item.countdownStartedAt {
+        if let paused = item.countdownPausedAt {
+            readout(elapsed: item.elapsed(at: paused), running: true)
+        } else if let start = item.countdownStartedAt {
             TimelineView(.periodic(from: start, by: 1)) { context in
                 readout(elapsed: item.elapsed(at: context.date), running: true)
             }
@@ -143,12 +151,14 @@ private struct CountdownReadout: View {
     private func readout(elapsed: TimeInterval, running: Bool) -> some View {
         let total = Int(item.accumulatedSeconds + elapsed)
         let remaining = item.countdownSeconds - Int(elapsed)
+        let paused = item.countdownPausedAt != nil
+        let label = paused ? "已暂停" : (running ? "剩余" : "设定")
         return HStack(spacing: 6) {
             Text("累计 \(time(total))").foregroundStyle(Palette.timer)
             if showCountdown {
                 Text("·").foregroundStyle(Palette.quiet)
-                Text(running ? "剩余 \(time(remaining))" : "设定 \(time(remaining))")
-                    .foregroundStyle(running ? Palette.done : Palette.quiet)
+                Text("\(label) \(time(remaining))")
+                    .foregroundStyle(paused ? Palette.caramel : (running ? Palette.done : Palette.quiet))
             }
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())

@@ -57,6 +57,25 @@ final class TodoViewModel: ObservableObject {
         commit { item.countdownStartedAt = now }
     }
 
+    func pauseCountdown(_ item: TodoItem, at now: Date = .now) {
+        guard let deadline = item.countdownDeadline else { return }
+        if now >= deadline {
+            stopCountdown(item, at: now)
+            return
+        }
+        commit { item.countdownPausedAt = now }
+    }
+
+    func resumeCountdown(_ item: TodoItem, at now: Date = .now) {
+        guard item.countdownPausedAt != nil else { return }
+        // 保留暂停前的实际用时，重新计算起点和到期时间。
+        let elapsed = item.elapsed(at: now)
+        commit {
+            item.countdownStartedAt = now.addingTimeInterval(-elapsed)
+            item.countdownPausedAt = nil
+        }
+    }
+
     func stopCountdown(_ item: TodoItem, at now: Date = .now) {
         guard item.countdownStartedAt != nil else { return }
         commit { item.finishCountdown(at: now) }

@@ -76,6 +76,7 @@ struct StoreTests {
         precondition(clean.todos.isEmpty && clean.groups.count == 4)
         try testClearing(at: root.appending(path: "clearing"))
         try testCountdowns(at: root.appending(path: "countdowns"))
+        try testPausing(at: root.appending(path: "pausing"))
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
     }
 
@@ -134,6 +135,53 @@ struct StoreTests {
         let reopened = try TodoViewModel(directory: directory)
         precondition(reopened.todos[1].accumulatedSeconds == 35 && reopened.todos[1].countdownStartedAt == nil)
         print("PASS: timer settings, independent runs, early stop, repeat, expiry, reopen and status changes")
+    }
+
+    @MainActor private static func testPausing(at directory: URL) throws {
+        let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+        do {
+            let model = try TodoViewModel(directory: directory)
+            for name in ["并行任务", "暂停测试"] {
+                model.draft = name
+                precondition(model.add())
+                precondition(model.setCountdown(model.todos[0], seconds: 60))
+                model.startCountdown(model.todos[0], at: start)
+            }
+            let item = model.todos[0]
+            model.pauseCountdown(item, at: at(10.5))
+            model.pauseCountdown(item, at: at(20))
+            precondition(item.countdownDeadline == nil && item.elapsed(at: at(80)) == 10.5)
+            precondition(!model.setCountdown(item, seconds: 45))
+            model.finishExpiredCountdowns(at: at(80))
+            precondition(model.todos[1].accumulatedSeconds == 60 && item.accumulatedSeconds == 0)
+        }
+        let model = try TodoViewModel(directory: directory)
+        let item = model.todos[0]
+        precondition(item.countdownPausedAt == at(10.5) && item.elapsed(at: .now) == 10.5)
+        model.resumeCountdown(item, at: at(100))
+        model.resumeCountdown(item, at: at(110))
+        precondition(item.countdownDeadline == at(149.5))
+        model.pauseCountdown(item, at: at(120))
+        model.stopCountdown(item, at: at(200))
+        precondition(item.accumulatedSeconds == 30.5 && item.countdownPausedAt == nil)
+
+        model.startCountdown(item, at: at(300))
+        model.pauseCountdown(item, at: at(310))
+        model.resumeCountdown(item, at: at(330))
+        model.finishExpiredCountdowns(at: at(379))
+        precondition(item.countdownStartedAt != nil)
+        model.finishExpiredCountdowns(at: at(380))
+        precondition(item.accumulatedSeconds == 90.5 && item.countdownStartedAt == nil)
+        model.startCountdown(item, at: at(400))
+        model.pauseCountdown(item, at: at(460))
+        precondition(item.accumulatedSeconds == 150.5 && item.countdownPausedAt == nil)
+        model.startCountdown(item, at: at(500))
+        model.pauseCountdown(item, at: at(505))
+        model.check(item)
+        precondition(item.accumulatedSeconds == 155.5 && item.countdownPausedAt == nil)
+        precondition(item.status == .completed && model.errorMessage == nil)
+        print("PASS: pause, parallel timer, reopen, resume, stop while paused, expiry and completion")
     }
 
     @MainActor private static func testClearing(at directory: URL) throws {

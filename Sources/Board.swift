@@ -233,7 +233,9 @@ struct Board: View {
                 }
                 if !folded {
                     ForEach(items, id: \.uuid) { item in
-                        TaskLine(item: item, model: model, editor: $editor)
+                        TaskLine(item: item, model: model, editor: $editor) {
+                            controller.showCountdown(for: item, model: model)
+                        }
                     }
                 }
             }.padding(.horizontal, 2)

@@ -70,9 +70,11 @@ enum WindowGeometry {
 }
 
 @MainActor
-final class WindowController: NSObject, NSApplicationDelegate, ObservableObject {
+final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
     private var board: GlassWindow?
     private var bubble: GlassWindow?
+    private var clock: FlipClockWindow?
+    @Published private(set) var clockFullScreen = false
     private var collapsed = false
     private var transitioning = false
     private var anchor = NSPoint.zero
@@ -80,6 +82,7 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
     @Published var pinned = UserDefaults.standard.object(forKey: "glassPinned") as? Bool ?? true {
         didSet {
             board?.level = pinned ? .floating : .normal
+            if !clockFullScreen { clock?.level = pinned ? .floating : .normal }
             defaults.set(pinned, forKey: "glassPinned")
         }
     }
@@ -160,7 +163,7 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
 
     private func show(small: Bool) {
         collapsed = small
-        guard !transitioning, let board, let bubble else { return }
+        guard !clockFullScreen, !transitioning, let board, let bubble else { return }
         reposition()
         let next = small ? bubble : board
         let previous = small ? board : bubble
@@ -228,6 +231,55 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
         }
     }
 
+    func showCountdown(for item: TodoItem, model: TodoViewModel) {
+        guard item.countdownStartedAt != nil else { return }
+        let frame = clock?.isVisible == true ? clock?.frame : nil
+        clock?.close()
+        let window = FlipClockWindow(item: item, model: model, controller: self)
+        clock = window
+        window.delegate = self
+        window.level = pinned ? .floating : .normal
+        if let screen = board?.screen ?? NSScreen.main {
+            let bounds = screen.visibleFrame
+            let center = frame ?? bounds
+            let size = NSSize(width: min(window.frame.width, bounds.width - 16),
+                              height: min(window.frame.height, bounds.height - 16))
+            let anchor = NSPoint(x: center.midX + size.width / 2, y: center.midY + size.height / 2)
+            window.setFrame(WindowGeometry.frame(topRight: anchor, size: size, screen: bounds),
+                            display: false)
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let clock, !clockFullScreen else { return }
+        defaults.set(NSStringFromSize(clock.frame.size), forKey: clock.sizeKey)
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        // 清单和小圆点会跟随所有桌面，全屏时避免它们盖住数字。
+        clockFullScreen = true
+        clock?.level = .normal
+        board?.orderOut(nil)
+        bubble?.orderOut(nil)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) { restoreAfterFullScreen() }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { restoreAfterFullScreen() }
+    func windowWillClose(_ notification: Notification) { restoreAfterFullScreen() }
+
+    private func restoreAfterFullScreen() {
+        guard clockFullScreen else { return }
+        clockFullScreen = false
+        clock?.level = pinned ? .floating : .normal
+        (collapsed ? bubble : board)?.orderFrontRegardless()
+    }
+
+    @objc private func closeActiveWindow() {
+        if clock?.isKeyWindow == true { clock?.dismissAnimated() }
+        else { collapse() }
+    }
+
     @objc func collapse() { show(small: true) }
     @objc func expand() { show(small: false); NSApp.activate(ignoringOtherApps: true) }
     @objc func toggle() { collapsed ? expand() : collapse() }
@@ -252,7 +304,7 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
         }
         let app = menu("MiniTodo")
         app.addItem(withTitle: "收起或展开清单", action: #selector(toggle), keyEquivalent: "m").target = self
-        app.addItem(withTitle: "收起清单", action: #selector(collapse), keyEquivalent: "w").target = self
+        app.addItem(withTitle: "关闭时钟或收起清单", action: #selector(closeActiveWindow), keyEquivalent: "w").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "隐藏 MiniTodo", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "退出 MiniTodo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
