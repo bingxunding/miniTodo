@@ -18,10 +18,24 @@ enum TodoStatus: String, CaseIterable, Identifiable {
 final class TodoItem {
     @Attribute(.unique) var uuid: UUID
     var title: String
-    var state: String
+    private(set) var state: String
+    // 新勾选的任务保留在原页，清除后只在“已完成”显示。旧记录默认为 nil。
+    var completedFrom: String?
     var groupID: UUID?
     var position: Int
-    var status: TodoStatus { TodoStatus(rawValue: state) ?? .pending }
+    var status: TodoStatus {
+        get { TodoStatus(rawValue: state) ?? .pending }
+        set {
+            let previous = status
+            guard previous != newValue else { return }
+            if newValue == .completed && (previous == .pending || previous == .deferred) {
+                completedFrom = previous.rawValue
+            } else {
+                completedFrom = nil
+            }
+            state = newValue.rawValue
+        }
+    }
 
     init(_ title: String, id: UUID = UUID(), status: TodoStatus = .pending,
          groupID: UUID? = nil, position: Int) {

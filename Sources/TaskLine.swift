@@ -9,7 +9,8 @@ struct TaskLine: View {
     var body: some View {
         let cancelled = item.status == .cancelled
         let complete = item.status == .completed
-        let deferred = item.status == .deferred
+        let deferred = model.tab == .deferred
+        let canClear = model.canClear(item)
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Button {
                 if cancelled { model.move(item, to: .pending) }
@@ -17,7 +18,7 @@ struct TaskLine: View {
             } label: {
                 Image(systemName: cancelled ? "arrow.uturn.backward" : (complete ? "checkmark.square.fill" : "square"))
                     .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(complete || cancelled ? Palette.brown : Palette.brown.opacity(0.65))
+                    .foregroundStyle(complete ? Palette.done : (cancelled ? Palette.brown : Palette.brown.opacity(0.65)))
                     .frame(width: 16).contentShape(Rectangle())
             }
             .help(cancelled || complete ? "恢复到待办" : "标为已完成")
@@ -30,7 +31,17 @@ struct TaskLine: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { editor = .task(item) }
                 .help("双击编辑，右键更改状态或分类")
-            if !cancelled && !complete {
+            if canClear {
+                Button { model.clearCompleted([item]) } label: {
+                    Image(systemName: "archivebox")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.done)
+                        .frame(width: 20, height: 19).contentShape(Rectangle())
+                }
+                .help("清除这条任务，记录保留在“已完成”")
+                .accessibilityLabel("清除已完成任务：\(item.title)")
+            }
+            if model.tab == .pending || deferred {
                 Button { model.move(item, to: deferred ? .pending : .deferred) } label: {
                     Image(systemName: deferred ? "play" : "pause")
                         .font(.system(size: 12, weight: .medium)).frame(width: 17)

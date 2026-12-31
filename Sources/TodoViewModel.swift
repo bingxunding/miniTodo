@@ -45,8 +45,24 @@ final class TodoViewModel: ObservableObject {
         groups.first { $0.uuid == id }
     }
 
+    func canClear(_ item: TodoItem) -> Bool {
+        item.status == .completed && item.completedFrom == tab.rawValue
+    }
+
+    func isVisible(_ item: TodoItem) -> Bool {
+        item.status == tab || canClear(item)
+    }
+
     func visible(_ groupID: UUID?) -> [TodoItem] {
-        todos.filter { $0.status == tab && $0.groupID == groupID }
+        todos.filter { $0.groupID == groupID && isVisible($0) }
+    }
+
+    func clearCompleted(_ items: [TodoItem]) {
+        let completed = items.filter { canClear($0) }
+        guard !completed.isEmpty else { return }
+        commit {
+            for item in completed { item.completedFrom = nil }
+        }
     }
 
     func toggleGroup(_ group: TodoGroup?) {
@@ -72,7 +88,7 @@ final class TodoViewModel: ObservableObject {
     }
 
     func move(_ item: TodoItem, to state: TodoStatus) {
-        commit { item.state = state.rawValue }
+        commit { item.status = state }
     }
 
     func check(_ item: TodoItem) {
@@ -86,7 +102,7 @@ final class TodoViewModel: ObservableObject {
         return commit {
             item.title = value
             item.groupID = group(groupID)?.uuid
-            item.state = state.rawValue
+            item.status = state
             reveal(item.groupID)
         }
     }

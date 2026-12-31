@@ -6,6 +6,7 @@ enum Palette {
     static let caramel = Color(red: 0.51, green: 0.31, blue: 0.21)
     static let quiet = ink.opacity(0.63)
     static let tint = Color(red: 0.54, green: 0.32, blue: 0.22)
+    static let done = Color(red: 0.04, green: 0.44, blue: 0.30)
 }
 
 struct Frost: View {
@@ -163,7 +164,7 @@ struct Board: View {
     }
 
     @ViewBuilder private var list: some View {
-        if model.todos.contains(where: { $0.status == model.tab }) {
+        if model.todos.contains(where: { model.isVisible($0) }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 11) {
                     ForEach(model.groups, id: \.uuid) { group in
@@ -192,28 +193,26 @@ struct Board: View {
         let folded = group?.folded ?? model.ungroupedFolded
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
-                        model.toggleGroup(group)
+                let completedCount = items.filter { model.canClear($0) }.count
+                HStack(spacing: 8) {
+                    groupTitle(group, folded: folded, count: items.count)
+                    if completedCount > 0 {
+                        Button {
+                            model.clearCompleted(items)
+                        } label: {
+                            Label("清除已完成 (\(completedCount))", systemImage: "archivebox")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Palette.done)
+                                .padding(.horizontal, 7).frame(height: 20)
+                                .background(.white.opacity(0.44), in: Capsule())
+                                .frame(height: 26).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .help("从本分类清除已勾选的任务，记录保留在“已完成”")
+                        .accessibilityLabel("清除本分类的 \(completedCount) 条已完成任务")
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(Palette.brown.opacity(0.65)).rotationEffect(.degrees(folded ? 0 : 90))
-                            .frame(width: 9)
-                        Text(group?.title ?? "不分类").font(.system(size: 14, weight: .semibold, design: .monospaced))
-                            .lineLimit(1)
-                        if folded { Text("\(items.count)").font(.caption).foregroundStyle(Palette.quiet) }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(height: 26).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    if let group {
-                        Button("重命名分类…") { editor = .group(group) }
-                        Button("删除分类…") { editor = .eraseGroup(group) }
-                    } else { Button("新建分类…") { editor = .group(nil) } }
+                    Spacer(minLength: 0)
                 }
                 if !folded {
                     ForEach(items, id: \.uuid) { item in
@@ -221,6 +220,31 @@ struct Board: View {
                     }
                 }
             }.padding(.horizontal, 2)
+        }
+    }
+
+    private func groupTitle(_ group: TodoGroup?, folded: Bool, count: Int) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
+                model.toggleGroup(group)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Palette.brown.opacity(0.65)).rotationEffect(.degrees(folded ? 0 : 90))
+                    .frame(width: 9)
+                Text(group?.title ?? "不分类").font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+                if folded { Text("\(count)").font(.caption).foregroundStyle(Palette.quiet) }
+            }
+            .frame(height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if let group {
+                Button("重命名分类…") { editor = .group(group) }
+                Button("删除分类…") { editor = .eraseGroup(group) }
+            } else { Button("新建分类…") { editor = .group(nil) } }
         }
     }
 

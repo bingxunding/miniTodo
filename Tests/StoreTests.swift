@@ -74,6 +74,59 @@ struct StoreTests {
         precondition(repaired.todos.count == 2)
         let clean = try TodoViewModel(directory:root.appending(path:"clean"))
         precondition(clean.todos.isEmpty && clean.groups.count == 4)
+        try testClearing(at: root.appending(path: "clearing"))
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
+    }
+
+    @MainActor private static func testClearing(at directory: URL) throws {
+        do {
+            let model = try TodoViewModel(directory: directory)
+            let group = model.groups[0].uuid
+            for title in ["不分类任务", "未完成", "任务甲", "任务乙", "任务丙"] {
+                model.chosenGroup = title == "不分类任务" ? nil : group
+                model.draft = title
+                precondition(model.add())
+            }
+            let original = model.visible(group)
+            model.check(original[0])
+            model.check(original[0])
+            precondition(!model.canClear(original[0]) && original[0].status == .pending)
+            for item in original.prefix(3) { model.check(item) }
+            model.check(model.visible(nil)[0])
+            precondition(model.visible(group).map(\.uuid) == original.map(\.uuid))
+            model.tab = .completed
+            precondition(model.visible(group).count == 3 && model.visible(nil).count == 1)
+            precondition(!model.canClear(original[0]))
+        }
+        do {
+            let model = try TodoViewModel(directory: directory)
+            let group = model.groups[0].uuid
+            let rows = model.visible(group)
+            precondition(rows.count == 4 && model.canClear(rows[1]))
+            model.clearCompleted([rows[1]])
+            precondition(model.visible(group).map(\.title) == ["任务丙", "任务甲", "未完成"])
+            model.clearCompleted(model.visible(group))
+            precondition(model.visible(group).map(\.title) == ["未完成"])
+            precondition(model.visible(nil).count == 1 && model.canClear(model.visible(nil)[0]))
+            model.move(rows[3], to: .deferred)
+            model.tab = .deferred
+            model.check(rows[3])
+            precondition(model.visible(group).count == 1 && model.canClear(rows[3]))
+            model.clearCompleted(model.visible(group))
+            precondition(model.visible(group).isEmpty)
+            model.tab = .pending
+            precondition(model.todos.contains(where: { model.isVisible($0) }))
+            model.clearCompleted(model.visible(nil))
+            precondition(!model.todos.contains(where: { model.isVisible($0) }))
+            precondition(model.errorMessage == nil)
+        }
+        let reopened = try TodoViewModel(directory: directory)
+        precondition(!reopened.todos.contains(where: { reopened.isVisible($0) }))
+        reopened.tab = .completed
+        precondition(reopened.visible(nil).count == 1 && reopened.visible(reopened.groups[0].uuid).count == 4)
+        reopened.check(reopened.visible(nil)[0])
+        reopened.tab = .pending
+        precondition(reopened.visible(nil).first?.status == .pending)
+        print("PASS: check, undo, keep order, clear single/group, separate tabs, ungrouped, reopen and restore")
     }
 }
