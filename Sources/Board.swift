@@ -11,21 +11,8 @@ enum Palette {
 struct Frost: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     var body: some View {
-        ZStack {
-            if solid { Color.white }
-            LinearGradient(stops: [
-                .init(color: Color(red: 1.0, green: 0.91, blue: 0.63).opacity(0.76), location: 0),
-                .init(color: Color(red: 1.0, green: 0.85, blue: 0.62).opacity(0.67), location: 0.49),
-                .init(color: Color(red: 1.0, green: 0.83, blue: 0.66).opacity(0.68), location: 0.70),
-                .init(color: Color(red: 0.99, green: 0.70, blue: 0.71).opacity(0.78), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [.white.opacity(0.9),
-                                    Color(red: 1, green: 0.99, blue: 0.66).opacity(0.63),
-                                    .clear],
-                           center: UnitPoint(x: 0.5, y: 0.69), startRadius: 4, endRadius: 151)
-            LinearGradient(colors: [.white.opacity(0.17), .white.opacity(0.04), .white.opacity(0.12)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
+        Color(red: 0.69, green: 0.93, blue: 0.98)
+            .opacity(solid ? 1 : 0.78)
     }
 }
 
@@ -34,9 +21,7 @@ struct MiniBubble: View {
     var body: some View {
         Button(action: controller.expand) {
             ZStack {
-                LinearGradient(colors: [Color(red: 1, green: 0.95, blue: 0.79).opacity(0.88),
-                                        Color(red: 1, green: 0.74, blue: 0.72).opacity(0.74)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Frost()
                 Text("M").font(.custom("SnellRoundhand-Bold", size: 25))
                     .foregroundStyle(Palette.brown).offset(x: -1, y: -1)
                 Circle().strokeBorder(.white.opacity(0.69), lineWidth: 1.2)
@@ -271,13 +256,14 @@ struct Board: View {
             .accessibilityLabel("选择分类")
             Button(action: add) {
                 Image(systemName: "plus").font(.system(size: 16, weight: .regular))
-                    .frame(width: 24, height: 28).contentShape(Rectangle())
+                    .frame(width: 42, height: 42).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("添加待办").help("添加待办  ↵")
         }
-        .padding(.leading, 13).padding(.trailing, 10).frame(height: 42)
+        .padding(.leading, 13).padding(.trailing, 1).frame(height: 42)
         .background(Palette.brown.opacity(0.055), in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11)
-            .strokeBorder(.white.opacity(typing ? 0.54 : 0.12), lineWidth: 1))
+            .strokeBorder(.white.opacity(typing ? 0.54 : 0.12), lineWidth: 1)
+            .allowsHitTesting(false))
     }
 
     private func add() {

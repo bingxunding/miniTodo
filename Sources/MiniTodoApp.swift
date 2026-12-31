@@ -127,13 +127,6 @@ final class WindowController: NSObject, NSApplicationDelegate, ObservableObject 
         surface.layer?.cornerRadius = small ? size.width / 2 : 25
         surface.layer?.cornerCurve = small ? .circular : .continuous
         surface.layer?.masksToBounds = true
-        let blur = NSVisualEffectView(frame: bounds)
-        blur.blendingMode = .behindWindow
-        blur.material = .underWindowBackground
-        blur.state = .active
-        blur.appearance = NSAppearance(named: .aqua)
-        blur.autoresizingMask = [.width, .height]
-        surface.addSubview(blur)
         let content = NSHostingView(rootView: view.preferredColorScheme(.light))
         content.sizingOptions = []
         content.frame = bounds
