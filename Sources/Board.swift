@@ -212,10 +212,8 @@ struct Board: View {
                     Spacer(minLength: 0)
                 }
                 if !folded {
-                    ForEach(items, id: \.uuid) { item in
-                        TaskLine(item: item, model: model, editor: $editor) {
-                            controller.showCountdown(for: item, model: model)
-                        }
+                    TaskRows(items: items, model: model, editor: $editor) { item in
+                        controller.showCountdown(for: item, model: model)
                     }
                 }
             }.padding(.horizontal, 2)

@@ -94,6 +94,12 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 调试版和独立版共用应用标识，Dock 图标以本次启动的应用包为准。
+        if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = Bundle.main.url(forResource: file, withExtension: nil),
+           let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
         installMenu()
         do {
             let model = try TodoViewModel(directory: TodoDatabase.folder)

@@ -4,7 +4,7 @@
     {
       "label": "MiniTodo · 编译并运行",
       "type": "shell",
-      "command": "xcodebuild -project MiniTodo.xcodeproj -scheme MiniTodo -configuration Debug -destination 'platform=macOS' -derivedDataPath .build build && open .build/Build/Products/Debug/MiniTodo.app",
+      "command": "app=.build/Build/Products/Debug/MiniTodo.app && xcodebuild -project MiniTodo.xcodeproj -scheme MiniTodo -configuration Debug -destination 'platform=macOS' -derivedDataPath .build build && touch -c \"$app\" && open \"$app\"",
       "options": {
         "cwd": "${workspaceFolder}",
         "shell": { "executable": "/bin/zsh", "args": ["-c"] }

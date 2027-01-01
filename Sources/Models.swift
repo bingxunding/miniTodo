@@ -23,6 +23,9 @@ final class TodoItem {
     var completedFrom: String?
     var groupID: UUID?
     var position: Int
+    // 置顶队列单独排序。取消置顶时仍使用原来的普通排序位置。
+    var pinPosition: Int?
+    var isPinned: Bool { pinPosition != nil }
     var countdownSeconds: Int = 1500
     var countdownStartedAt: Date?
     var countdownPausedAt: Date?

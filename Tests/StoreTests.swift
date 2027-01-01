@@ -79,6 +79,7 @@ struct StoreTests {
         try testClearing(at: root.appending(path: "clearing"))
         try testCountdowns(at: root.appending(path: "countdowns"))
         try testPausing(at: root.appending(path: "pausing"))
+        try testOrdering(at: root.appending(path: "ordering"))
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
     }
 
@@ -189,6 +190,58 @@ struct StoreTests {
         precondition(item.accumulatedSeconds == 155.5 && item.countdownPausedAt == nil)
         precondition(item.status == .completed && model.errorMessage == nil)
         print("PASS: pause, parallel timer, reopen, resume, stop while paused, expiry and completion")
+    }
+
+    @MainActor private static func testOrdering(at directory: URL) throws {
+        let group: UUID
+        let ids: [UUID]
+        do {
+            let model = try TodoViewModel(directory: directory)
+            group = model.groups[0].uuid
+            for name in ["甲", "乙", "暂缓", "另一分类", "丙", "丙"] {
+                model.chosenGroup = name == "另一分类" ? nil : group
+                model.draft = name
+                precondition(model.add())
+            }
+            let other = model.visible(nil)[0]
+            let hidden = model.visible(group)[2]
+            model.move(hidden, to: .deferred)
+            let preserved = [other.position, hidden.position]
+            let rows = model.visible(group)
+            ids = rows.map(\.uuid)
+            model.startCountdown(rows[3])
+            let start = rows[3].countdownStartedAt
+            model.check(rows[1])
+            precondition(!model.reorder(rows[0], to: other))
+            precondition(!model.reorder(rows[0], to: hidden))
+            precondition(!model.reorder(rows[0], to: rows[0]))
+            precondition(model.reorder(rows[3], to: rows[0]))
+            precondition(model.visible(group).map(\.uuid) == [ids[3], ids[0], ids[1], ids[2]])
+            precondition(model.reorder(rows[0], to: rows[2]))
+            precondition(model.visible(group).map(\.uuid) == [ids[3], ids[1], ids[2], ids[0]])
+            model.togglePin(rows[2])
+            model.togglePin(rows[0])
+            precondition(model.visible(group).map(\.uuid) == [ids[0], ids[2], ids[3], ids[1]])
+            precondition(!model.reorder(rows[0], to: rows[3]))
+            precondition(model.reorder(rows[2], to: rows[0]))
+            model.draft = "新任务"
+            precondition(model.add())
+            precondition([other.position, hidden.position] == preserved)
+            precondition(model.canClear(rows[1]) && rows[3].countdownStartedAt == start)
+            precondition(model.completionSequence == 1 && model.errorMessage == nil)
+            precondition(Set(model.todos.map(\.position)).count == model.todos.count)
+        }
+        let model = try TodoViewModel(directory: directory)
+        let rows = model.visible(group)
+        precondition(rows.map(\.title) == ["乙", "丙", "新任务", "甲", "丙"])
+        precondition(rows[0].isPinned && rows[1].isPinned && !rows[2].isPinned)
+        model.togglePin(rows[0])
+        model.togglePin(rows[1])
+        precondition(model.visible(group).dropFirst().map(\.uuid) == [ids[3], ids[1], ids[2], ids[0]])
+        precondition(model.visible(nil).map(\.title) == ["另一分类"])
+        model.tab = .deferred
+        precondition(model.visible(group).map(\.title) == ["暂缓"])
+        print("PASS: reorder in both directions, pin, unpin, duplicate titles, separate groups, timer and reopen")
     }
 
     @MainActor private static func testClearing(at directory: URL) throws {

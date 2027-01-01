@@ -121,6 +121,32 @@ final class TodoViewModel: ObservableObject {
 
     func visible(_ groupID: UUID?) -> [TodoItem] {
         todos.filter { $0.groupID == groupID && isVisible($0) }
+            .sorted { ($0.pinPosition ?? 0, $0.position) > ($1.pinPosition ?? 0, $1.position) }
+    }
+
+    func togglePin(_ item: TodoItem) {
+        let next = item.isPinned ? nil : (todos.compactMap(\.pinPosition).max() ?? 0) + 1
+        commit { item.pinPosition = next }
+    }
+
+    @discardableResult
+    func reorder(_ item: TodoItem, to target: TodoItem) -> Bool {
+        guard item !== target, item.groupID == target.groupID, item.isPinned == target.isPinned else {
+            return false
+        }
+        var rows = visible(item.groupID).filter { $0.isPinned == item.isPinned }
+        guard let from = rows.firstIndex(where: { $0 === item }),
+              let to = rows.firstIndex(where: { $0 === target }) else { return false }
+
+        // 仅复用本页这些行占用的序号，其他分类和隐藏的任务都不参与移动。
+        let positions = rows.map { $0.pinPosition ?? $0.position }
+        rows.insert(rows.remove(at: from), at: to)
+        return commit {
+            for index in min(from, to)...max(from, to) {
+                if item.isPinned { rows[index].pinPosition = positions[index] }
+                else { rows[index].position = positions[index] }
+            }
+        }
     }
 
     func clearCompleted(_ items: [TodoItem]) {

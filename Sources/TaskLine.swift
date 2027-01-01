@@ -1,11 +1,102 @@
 import SwiftUI
 
-struct TaskLine: View {
+private struct RowFrames: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+struct TaskRows: View {
+    let items: [TodoItem]
+    @ObservedObject var model: TodoViewModel
+    @Binding var editor: Editor?
+    let showCountdown: (TodoItem) -> Void
+    @Namespace private var space
+    @State private var frames: [UUID: CGRect] = [:]
+    @GestureState private var drag: Move?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Move {
+        let from: Int
+        let to: Int
+        let translation: CGFloat
+        let height: CGFloat
+
+        func offset(for index: Int) -> CGFloat {
+            if index == from { return translation }
+            if from < index && index <= to { return -height }
+            if to <= index && index < from { return height }
+            return 0
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.uuid) { index, item in
+                let active = drag?.from == index
+                TaskLine(item: item, model: model, editor: $editor,
+                         previous: neighbor(index - 1, of: item), next: neighbor(index + 1, of: item),
+                         reorder: reorderGesture(from: index)) { showCountdown(item) }
+                    .background {
+                        if active {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color(red: 0.79, green: 0.94, blue: 0.98))
+                                .shadow(color: .black.opacity(0.13), radius: 5, y: 2)
+                        }
+                    }
+                    .offset(y: drag?.offset(for: index) ?? 0)
+                    .animation(active || drag == nil || reduceMotion ? nil : .easeOut(duration: 0.12), value: drag?.to)
+                    // 测量原始行框，避免预览位移反过来影响命中位置。长标题也按实际高度移动。
+                    .background {
+                        GeometryReader { row in
+                            Color.clear.preference(key: RowFrames.self, value: [item.uuid: row.frame(in: .named(space))])
+                        }
+                    }
+                    .zIndex(active ? 1 : 0)
+            }
+        }
+        .coordinateSpace(name: space)
+        .onPreferenceChange(RowFrames.self) { frames = $0 }
+    }
+
+    private func neighbor(_ index: Int, of item: TodoItem) -> TodoItem? {
+        guard items.indices.contains(index), items[index].isPinned == item.isPinned else { return nil }
+        return items[index]
+    }
+
+    private func destination(at point: CGPoint, from index: Int) -> Int? {
+        items.indices.first { i in
+            items[i].isPinned == items[index].isPinned && frames[items[i].uuid]?.contains(point) == true
+        }
+    }
+
+    private func reorderGesture(from index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(space))
+            .updating($drag) { value, state, _ in
+                guard let frame = frames[items[index].uuid],
+                      let target = destination(at: value.location, from: index) else { state = nil; return }
+                state = Move(from: index, to: target, translation: value.translation.height, height: frame.height)
+            }
+            .onEnded { value in
+                guard let target = destination(at: value.location, from: index) else { return }
+                model.reorder(items[index], to: items[target])
+            }
+    }
+}
+
+private struct TaskLine<Reorder: Gesture>: View {
     let item: TodoItem
     @ObservedObject var model: TodoViewModel
     @Binding var editor: Editor?
+    let previous: TodoItem?
+    let next: TodoItem?
+    let reorder: Reorder
     let showCountdown: () -> Void
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var sortAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.18) }
 
     var body: some View {
         let cancelled = item.status == .cancelled
@@ -34,7 +125,8 @@ struct TaskLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { editor = .task(item) }
-            .help("双击编辑，右键更改状态或分类")
+            .simultaneousGesture(reorder)
+            .help("拖动调整分类内顺序，双击编辑，右键置顶或移动")
             if canClear {
                 Button { model.clearCompleted([item]) } label: {
                     Image(systemName: "archivebox")
@@ -70,10 +162,32 @@ struct TaskLine: View {
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .bottomLeading) {
+            Button(action: togglePin) {
+                Image(systemName: item.isPinned ? "pin.fill" : "pin")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(item.isPinned ? Palette.caramel : Palette.quiet)
+                    .frame(width: 16, height: 15).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(hovered || item.isPinned ? 1 : 0)
+            .allowsHitTesting(hovered || item.isPinned)
+            .help(item.isPinned ? "取消置顶，恢复原顺序" : "置顶到本分类最前面")
+            .accessibilityLabel(item.isPinned ? "取消置顶" : "置顶任务")
+        }
         .padding(.vertical, 5)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .contextMenu {
+            Button(item.isPinned ? "取消置顶" : "置顶任务",
+                   systemImage: item.isPinned ? "pin.slash" : "pin", action: togglePin)
+            Button("上移", systemImage: "arrow.up") {
+                if let previous { withAnimation(sortAnimation) { _ = model.reorder(item, to: previous) } }
+            }.disabled(previous == nil)
+            Button("下移", systemImage: "arrow.down") {
+                if let next { withAnimation(sortAnimation) { _ = model.reorder(item, to: next) } }
+            }.disabled(next == nil)
+            Divider()
             Button("编辑…") { editor = .task(item) }
             Menu("移至分类") {
                 Button("不分类") { changeGroup(nil) }
@@ -94,6 +208,10 @@ struct TaskLine: View {
                 Button("永久删除…", role: .destructive) { editor = .eraseTask(item) }
             }
         }
+    }
+
+    private func togglePin() {
+        withAnimation(sortAnimation) { model.togglePin(item) }
     }
 
     private var countdownButtons: some View {
@@ -233,7 +351,7 @@ struct EditorCard: View {
                     durationField("秒", $seconds)
                 }
                 HStack(spacing: 6) {
-                    ForEach([5, 15, 25, 45], id: \.self) { value in
+                    ForEach([10, 20, 30, 50], id: \.self) { value in
                         Button("\(value) 分钟") { setDuration(value * 60) }
                     }
                 }.controlSize(.small)
