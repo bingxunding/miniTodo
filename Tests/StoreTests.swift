@@ -32,8 +32,10 @@ struct StoreTests {
             precondition(model.visible(research.uuid).count == 1)
             model.check(item)
             precondition(item.status == .completed)
+            precondition(model.completionSequence == 1)
+            precondition(model.edit(item, title: "整理数据", groupID: research.uuid, state: .completed))
             model.check(item)
-            precondition(item.status == .pending)
+            precondition(item.status == .pending && model.completionSequence == 1)
             precondition(model.edit(item, title:"研究计划", groupID:research.uuid, state:.cancelled))
             precondition(model.saveGroup(research,text:"课题"))
             model.toggleGroup(research)
@@ -102,6 +104,7 @@ struct StoreTests {
             model.stopCountdown(first, at: start.addingTimeInterval(15.5))
             model.stopCountdown(first, at: start.addingTimeInterval(30))
             precondition(first.accumulatedSeconds == 15.5 && first.countdownStartedAt == nil)
+            precondition(model.completionSequence == 0)
             precondition(second.elapsed(at: start.addingTimeInterval(30)) == 30)
 
             precondition(model.setCountdown(first, seconds: 10))
@@ -109,6 +112,8 @@ struct StoreTests {
             model.finishExpiredCountdowns(at: start.addingTimeInterval(49))
             precondition(first.countdownStartedAt != nil)
             model.finishExpiredCountdowns(at: start.addingTimeInterval(55))
+            model.finishExpiredCountdowns(at: start.addingTimeInterval(56))
+            precondition(model.completionSequence == 1)
             precondition(first.accumulatedSeconds == 25.5 && first.countdownStartedAt == nil)
             precondition(second.countdownStartedAt == start && second.accumulatedSeconds == 0)
             // 模拟退出后到期，下一次启动时应只补记一轮。
@@ -154,6 +159,7 @@ struct StoreTests {
             precondition(item.countdownDeadline == nil && item.elapsed(at: at(80)) == 10.5)
             precondition(!model.setCountdown(item, seconds: 45))
             model.finishExpiredCountdowns(at: at(80))
+            precondition(model.completionSequence == 1)
             precondition(model.todos[1].accumulatedSeconds == 60 && item.accumulatedSeconds == 0)
         }
         let model = try TodoViewModel(directory: directory)
@@ -165,6 +171,7 @@ struct StoreTests {
         model.pauseCountdown(item, at: at(120))
         model.stopCountdown(item, at: at(200))
         precondition(item.accumulatedSeconds == 30.5 && item.countdownPausedAt == nil)
+        precondition(model.completionSequence == 0)
 
         model.startCountdown(item, at: at(300))
         model.pauseCountdown(item, at: at(310))

@@ -9,6 +9,8 @@ final class TodoViewModel: ObservableObject {
     private var deadlineTimer: Timer?
     @Published private(set) var todos: [TodoItem] = []
     @Published private(set) var groups: [TodoGroup] = []
+    // 仅通知本次运行中的界面，不将完成事件写入任务存档。
+    @Published private(set) var completionSequence = 0
     @Published var tab: TodoStatus = .pending
     @Published var draft = ""
     @Published var chosenGroup: UUID?
@@ -31,12 +33,13 @@ final class TodoViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func commit(_ changes: () -> Void) -> Bool {
+    private func commit(completesGoal: Bool = false, _ changes: () -> Void) -> Bool {
         do {
             changes()
             try db.save()
             try refresh()
             scheduleNextDeadline()
+            if completesGoal { completionSequence += 1 }
             return true
         } catch {
             db.rollback()
@@ -78,7 +81,8 @@ final class TodoViewModel: ObservableObject {
 
     func stopCountdown(_ item: TodoItem, at now: Date = .now) {
         guard item.countdownStartedAt != nil else { return }
-        commit { item.finishCountdown(at: now) }
+        let expired = item.countdownDeadline.map { $0 <= now } ?? false
+        commit(completesGoal: expired) { item.finishCountdown(at: now) }
     }
 
     func finishExpiredCountdowns(at now: Date = .now) {
@@ -87,7 +91,7 @@ final class TodoViewModel: ObservableObject {
             return deadline <= now
         }
         guard !expired.isEmpty else { scheduleNextDeadline(); return }
-        commit {
+        commit(completesGoal: true) {
             for item in expired { item.finishCountdown(at: now) }
         }
     }
@@ -150,7 +154,7 @@ final class TodoViewModel: ObservableObject {
     }
 
     func move(_ item: TodoItem, to state: TodoStatus) {
-        commit { item.status = state }
+        commit(completesGoal: state == .completed && item.status != .completed) { item.status = state }
     }
 
     func check(_ item: TodoItem) {
@@ -161,7 +165,7 @@ final class TodoViewModel: ObservableObject {
     func edit(_ item: TodoItem, title: String, groupID: UUID?, state: TodoStatus) -> Bool {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return false }
-        return commit {
+        return commit(completesGoal: state == .completed && item.status != .completed) {
             item.title = value
             item.groupID = group(groupID)?.uuid
             item.status = state

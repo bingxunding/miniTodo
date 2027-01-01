@@ -12,7 +12,7 @@ struct MiniTodoApp {
     }
 }
 
-// 两个独立的窗口。收起时清单完全隐藏，只有小圆点会接收鼠标事件。
+// 两个独立的窗口。收起时清单完全隐藏，只有桌宠会接收鼠标事件。
 @MainActor
 final class GlassWindow: NSWindow {
     var isBubble = false
@@ -30,12 +30,13 @@ final class GlassWindow: NSWindow {
         let p = event.locationInWindow
         if event.type == .leftMouseDown &&
             (isBubble || (p.y > frame.height - 49 && p.x > 54 && p.x < frame.width - 54)) {
-            start = (NSEvent.mouseLocation, frame.origin)
+            // 使用事件发生时的屏幕坐标，避免快速拖动时两次读取到相同的当前指针位置。
+            start = (convertPoint(toScreen: p), frame.origin)
             dragged = false
             return
         }
         if let start, event.type == .leftMouseDragged {
-            let mouse = NSEvent.mouseLocation
+            let mouse = convertPoint(toScreen: p)
             let dx = mouse.x - start.mouse.x, dy = mouse.y - start.mouse.y
             if dragged || hypot(dx, dy) > 3 {
                 dragged = true
@@ -55,7 +56,6 @@ final class GlassWindow: NSWindow {
 }
 
 enum WindowGeometry {
-    static let bubble = NSSize(width: 46, height: 46)
     static func board(in screen: NSRect) -> NSSize {
         NSSize(width: min(394, screen.width - 16), height: min(538, screen.height - 16))
     }
@@ -75,7 +75,13 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var bubble: GlassWindow?
     private var clock: FlipClockWindow?
     @Published private(set) var clockFullScreen = false
-    private var collapsed = false
+    @Published private(set) var collapsed = false
+    @Published var petSize = PetSize(rawValue: UserDefaults.standard.integer(forKey: "petSize")) ?? .medium {
+        didSet {
+            defaults.set(petSize.rawValue, forKey: "petSize")
+            if collapsed { reposition(on: bubble?.screen) }
+        }
+    }
     private var transitioning = false
     private var anchor = NSPoint.zero
     private var defaults: UserDefaults { .standard }
@@ -112,7 +118,7 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
         board = makeWindow(view: Board(model: model, controller: self),
                            size: WindowGeometry.board(in: visible), small: false)
         board?.onHeaderDoubleClick = { [weak self] in self?.collapse() }
-        bubble = makeWindow(view: MiniBubble(controller: self), size: WindowGeometry.bubble, small: true)
+        bubble = makeWindow(view: DesktopPet(model: model, controller: self), size: petSize.windowSize, small: true)
         bubble?.onBubbleClick = { [weak self] in self?.expand() }
         show(small: false)
         NSApp.activate(ignoringOtherApps: true)
@@ -126,15 +132,18 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
         win.isReleasedWhenClosed = false
         win.isOpaque = false
         win.backgroundColor = .clear
-        win.hasShadow = true
+        win.hasShadow = !small
+        win.acceptsMouseMovedEvents = small
         win.animationBehavior = .none
         win.level = small || pinned ? .floating : .normal
         win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let surface = NSView(frame: bounds)
         surface.wantsLayer = true
-        surface.layer?.cornerRadius = small ? size.width / 2 : 25
-        surface.layer?.cornerCurve = small ? .circular : .continuous
-        surface.layer?.masksToBounds = true
+        if !small {
+            surface.layer?.cornerRadius = 25
+            surface.layer?.cornerCurve = .continuous
+            surface.layer?.masksToBounds = true
+        }
         let content = NSHostingView(rootView: view.preferredColorScheme(.light))
         content.sizingOptions = []
         content.wantsLayer = true
@@ -156,7 +165,7 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func reposition(on chosen: NSScreen? = nil) {
         guard let screen = chosen ?? NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame
-        let size = collapsed ? WindowGeometry.bubble : WindowGeometry.board(in: bounds)
+        let size = collapsed ? petSize.windowSize : WindowGeometry.board(in: bounds)
         let frame = WindowGeometry.frame(topRight: anchor, size: size, screen: bounds)
         (collapsed ? bubble : board)?.setFrame(frame, display: true)
     }
@@ -202,7 +211,7 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         CATransaction.setAnimationDuration(reduceMotion ? 0.14 : (small ? 0.28 : 0.30))
 
-        // 只缩放内容图层，避免窗口变小时文字重新排版。靠近屏幕边缘时以圆点实际位置为准。
+        // 只缩放内容图层，避免窗口变小时文字重新排版。靠近屏幕边缘时以桌宠实际位置为准。
         if !reduceMotion {
             let scale = min(bubbleFrame.width / boardFrame.width, bubbleFrame.height / boardFrame.height)
             let target = CGAffineTransform(
@@ -220,7 +229,7 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
             card.add(shrink, forKey: "shrink")
         }
 
-        // 清单接近圆点大小时再交叉淡化。
+        // 清单接近桌宠大小时再交叉淡化。
         for (layer, appearing) in [(card, !small), (dot, small)] {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = appearing ? [0, 0, 1, 1] : [1, 1, 0, 0]
@@ -257,7 +266,7 @@ final class WindowController: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
-        // 清单和小圆点会跟随所有桌面，全屏时避免它们盖住数字。
+        // 清单和桌宠会跟随所有桌面，全屏时避免它们盖住数字。
         clockFullScreen = true
         clock?.level = .normal
         board?.orderOut(nil)

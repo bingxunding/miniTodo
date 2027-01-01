@@ -4,6 +4,10 @@
  classes = {};
  objectVersion = 56;
  objects = {
+  500000000000000000000009 = { isa = PBXBuildFile; fileRef = 400000000000000000000009; };
+  400000000000000000000009 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopPet.swift; sourceTree = "<group>"; };
+  50000000000000000000000A = { isa = PBXBuildFile; fileRef = 40000000000000000000000A; };
+  40000000000000000000000A = { isa = PBXFileReference; lastKnownFileType = image.png; path = Westie.png; sourceTree = "<group>"; };
   500000000000000000000008 = { isa = PBXBuildFile; fileRef = 400000000000000000000008; };
   400000000000000000000008 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlipClock.swift; sourceTree = "<group>"; };
   500000000000000000000007 = { isa = PBXBuildFile; fileRef = 400000000000000000000007; };
@@ -13,9 +17,9 @@
   500000000000000000000005 = { isa = PBXBuildFile; fileRef = 400000000000000000000005; };
   400000000000000000000005 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoViewModel.swift; sourceTree = "<group>"; };
   100000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2620; }; buildConfigurationList = 700000000000000000000001; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, "zh-Hans"); mainGroup = 200000000000000000000001; productRefGroup = 200000000000000000000002; projectDirPath = ""; projectRoot = ""; targets = (300000000000000000000001,); };
-  200000000000000000000001 = { isa = PBXGroup; children = (200000000000000000000003, 400000000000000000000004, 200000000000000000000002,); sourceTree = "<group>"; };
+  200000000000000000000001 = { isa = PBXGroup; children = (200000000000000000000003, 400000000000000000000004, 40000000000000000000000A, 200000000000000000000002,); sourceTree = "<group>"; };
   200000000000000000000002 = { isa = PBXGroup; children = (400000000000000000000003,); name = Products; sourceTree = "<group>"; };
-  200000000000000000000003 = { isa = PBXGroup; children = (400000000000000000000001, 400000000000000000000002,400000000000000000000007,400000000000000000000006,400000000000000000000005,400000000000000000000008,); path = Sources; sourceTree = "<group>"; };
+  200000000000000000000003 = { isa = PBXGroup; children = (400000000000000000000001, 400000000000000000000002,400000000000000000000007,400000000000000000000006,400000000000000000000005,400000000000000000000008,400000000000000000000009,); path = Sources; sourceTree = "<group>"; };
   300000000000000000000001 = { isa = PBXNativeTarget; buildConfigurationList = 700000000000000000000002; buildPhases = (600000000000000000000001, 600000000000000000000002, 600000000000000000000003,); buildRules = (); dependencies = (); name = MiniTodo; productName = MiniTodo; productReference = 400000000000000000000003; productType = "com.apple.product-type.application"; };
   400000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniTodoApp.swift; sourceTree = "<group>"; };
   400000000000000000000002 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -24,9 +28,9 @@
   500000000000000000000001 = { isa = PBXBuildFile; fileRef = 400000000000000000000001; };
   500000000000000000000002 = { isa = PBXBuildFile; fileRef = 400000000000000000000002; };
   500000000000000000000003 = { isa = PBXBuildFile; fileRef = 400000000000000000000004; };
-  600000000000000000000001 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (500000000000000000000001,500000000000000000000002,500000000000000000000007,500000000000000000000006,500000000000000000000005,500000000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
+  600000000000000000000001 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (500000000000000000000001,500000000000000000000002,500000000000000000000007,500000000000000000000006,500000000000000000000005,500000000000000000000008,500000000000000000000009,); runOnlyForDeploymentPostprocessing = 0; };
   600000000000000000000002 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-  600000000000000000000003 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (500000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+  600000000000000000000003 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (500000000000000000000003,50000000000000000000000A,); runOnlyForDeploymentPostprocessing = 0; };
   700000000000000000000001 = { isa = XCConfigurationList; buildConfigurations = (800000000000000000000001,800000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
   700000000000000000000002 = { isa = XCConfigurationList; buildConfigurations = (800000000000000000000003,800000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
   800000000000000000000001 = { isa = XCBuildConfiguration; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; CLANG_ENABLE_MODULES = YES; }; name = Debug; };

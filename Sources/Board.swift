@@ -18,27 +18,6 @@ struct Frost: View {
     }
 }
 
-struct MiniBubble: View {
-    @ObservedObject var controller: WindowController
-    var body: some View {
-        Button(action: controller.expand) {
-            ZStack {
-                Frost()
-                Text("M").font(.custom("SnellRoundhand-Bold", size: 25))
-                    .foregroundStyle(Palette.brown).offset(x: -1, y: -1)
-                Circle().strokeBorder(.white.opacity(0.69), lineWidth: 1.2)
-            }.clipShape(Circle()).contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help("点按展开清单，拖动圆点可调整位置")
-        .accessibilityLabel("展开 MiniTodo")
-        .contextMenu {
-            Button("展开清单", action: controller.expand)
-            Button("退出 MiniTodo") { NSApp.terminate(nil) }
-        }
-    }
-}
-
 enum Editor {
     case task(TodoItem)
     case countdown(TodoItem)
@@ -120,6 +99,7 @@ struct Board: View {
                     }
                     Divider()
                     Toggle("清单置顶", isOn: $controller.pinned)
+                    PetSizeMenu(size: $controller.petSize)
                     Button("收起清单", action: controller.collapse)
                     Divider()
                     Button("退出 MiniTodo") { NSApp.terminate(nil) }
