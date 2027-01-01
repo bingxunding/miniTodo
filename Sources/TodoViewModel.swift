@@ -15,10 +15,16 @@ final class TodoViewModel: ObservableObject {
     @Published var draft = ""
     @Published var chosenGroup: UUID?
     @Published var errorMessage: String?
-    @Published var ungroupedFolded = false
+    private let preferences: UserDefaults
+    private static let foldsKey = "sectionFoldsByTab"
+    @Published private var foldOverrides: [String: Bool] {
+        didSet { preferences.set(foldOverrides, forKey: Self.foldsKey) }
+    }
 
-    init(directory: URL) throws {
+    init(directory: URL, preferences: UserDefaults = .standard) throws {
         container = try TodoDatabase.open(at: directory)
+        self.preferences = preferences
+        foldOverrides = preferences.dictionary(forKey: Self.foldsKey) as? [String: Bool] ?? [:]
         try refresh()
         finishExpiredCountdowns()
     }
@@ -157,14 +163,21 @@ final class TodoViewModel: ObservableObject {
         }
     }
 
-    func toggleGroup(_ group: TodoGroup?) {
-        if let group { commit { group.folded.toggle() } }
-        else { ungroupedFolded.toggle() }
+    private func foldKey(_ id: UUID?, in tab: TodoStatus) -> String {
+        "\(tab.rawValue).\(id?.uuidString ?? "ungrouped")"
     }
 
-    func reveal(_ id: UUID?) {
-        if let g = group(id) { g.folded = false }
-        else { ungroupedFolded = false }
+    func isFolded(_ group: TodoGroup?) -> Bool {
+        // 旧版的共享状态只作初始值。各页独立记录选择，分类改名后仍按 UUID 查找。
+        foldOverrides[foldKey(group?.uuid, in: tab)] ?? group?.folded ?? false
+    }
+
+    func toggleGroup(_ group: TodoGroup?) {
+        foldOverrides[foldKey(group?.uuid, in: tab)] = !isFolded(group)
+    }
+
+    private func reveal(_ group: TodoGroup?) {
+        if isFolded(group) { foldOverrides[foldKey(group?.uuid, in: tab)] = false }
     }
 
     @discardableResult
@@ -173,8 +186,9 @@ final class TodoViewModel: ObservableObject {
         guard !title.isEmpty else { return false }
         let item = TodoItem(title, groupID: group(chosenGroup)?.uuid,
                             position: (todos.first?.position ?? 0) + 1)
-        guard commit({ db.insert(item); reveal(item.groupID) }) else { return false }
+        guard commit({ db.insert(item) }) else { return false }
         tab = .pending
+        reveal(group(item.groupID))
         draft = ""
         return true
     }
@@ -191,12 +205,13 @@ final class TodoViewModel: ObservableObject {
     func edit(_ item: TodoItem, title: String, groupID: UUID?, state: TodoStatus) -> Bool {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return false }
-        return commit(completesGoal: state == .completed && item.status != .completed) {
+        guard commit(completesGoal: state == .completed && item.status != .completed, {
             item.title = value
             item.groupID = group(groupID)?.uuid
             item.status = state
-            reveal(item.groupID)
-        }
+        }) else { return false }
+        if isVisible(item) { reveal(group(item.groupID)) }
+        return true
     }
 
     func remove(_ item: TodoItem) {
@@ -224,12 +239,17 @@ final class TodoViewModel: ObservableObject {
 
     func removeGroup(_ group: TodoGroup) {
         let id = group.uuid
+        let hasVisibleItems = todos.contains { $0.groupID == id && isVisible($0) }
         if commit({
             for item in todos where item.groupID == id { item.groupID = nil }
             db.delete(group)
         }) {
             if chosenGroup == id { chosenGroup = nil }
-            ungroupedFolded = false
+            for page in TodoStatus.allCases {
+                let key = foldKey(id, in: page)
+                if foldOverrides[key] != nil { foldOverrides.removeValue(forKey: key) }
+            }
+            if hasVisibleItems { reveal(nil) }
         }
     }
 }

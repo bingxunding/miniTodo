@@ -187,7 +187,7 @@ struct Board: View {
 
     @ViewBuilder private func section(_ group: TodoGroup?) -> some View {
         let items = model.visible(group?.uuid)
-        let folded = group?.folded ?? model.ungroupedFolded
+        let folded = model.isFolded(group)
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 let completedCount = items.filter { model.canClear($0) }.count

@@ -7,6 +7,9 @@ struct StoreTests {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
+        let suite = "MiniTodo.StoreTests.\(UUID().uuidString)"
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
         let path = root.appending(path: "tasks.json")
         let oldData = Data("""
         [{"id":"89197F03-E28D-4017-9417-DA96BBA932A2","title":"同名任务","done":false},
@@ -14,7 +17,7 @@ struct StoreTests {
         """.utf8)
         try oldData.write(to: path)
         do {
-            let model = try TodoViewModel(directory: root)
+            let model = try TodoViewModel(directory: root, preferences: preferences)
             precondition(model.todos.count == 2 && model.todos.map(\.status) == [.pending,.completed])
             precondition(model.groups.count == 4 && model.visible(nil).count == 1)
             precondition(!model.add())
@@ -38,16 +41,18 @@ struct StoreTests {
             precondition(item.status == .pending && model.completionSequence == 1)
             precondition(model.edit(item, title:"研究计划", groupID:research.uuid, state:.cancelled))
             precondition(model.saveGroup(research,text:"课题"))
+            model.tab = .cancelled
             model.toggleGroup(research)
-            precondition(research.folded && item.title == "研究计划")
+            precondition(model.isFolded(research) && item.title == "研究计划")
             precondition(model.errorMessage == nil)
         }
         do {
-            let model = try TodoViewModel(directory: root)
+            let model = try TodoViewModel(directory: root, preferences: preferences)
             precondition(model.todos.count == 3 && model.groups.count == 5)
             let group = model.groups.last!
-            precondition(group.title == "课题" && group.folded)
+            precondition(group.title == "课题" && !model.isFolded(group))
             model.tab = .cancelled
+            precondition(model.isFolded(group))
             let item = model.visible(group.uuid).first!
             model.move(item, to:.pending)
             model.remove(item)
@@ -80,7 +85,54 @@ struct StoreTests {
         try testCountdowns(at: root.appending(path: "countdowns"))
         try testPausing(at: root.appending(path: "pausing"))
         try testOrdering(at: root.appending(path: "ordering"))
+        try testFolding(at: root.appending(path: "folding"), preferences: preferences)
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
+    }
+
+    @MainActor private static func testFolding(at directory: URL, preferences: UserDefaults) throws {
+        do {
+            let model = try TodoViewModel(directory: directory, preferences: preferences)
+            let group = model.groups[0], other = model.groups[1]
+            group.folded = true // 模拟升级前已收起的分类
+            model.tab = .deferred
+            model.toggleGroup(group)
+            model.toggleGroup(other)
+            precondition(model.saveGroup(group, text: "改名后"))
+            for page in TodoStatus.allCases {
+                model.tab = page
+                precondition(model.isFolded(group) == (page != .deferred))
+                precondition(model.isFolded(other) == (page == .deferred))
+                precondition(!model.isFolded(nil))
+                model.toggleGroup(nil)
+            }
+
+            // 从其他页添加任务，只展开「待办」中的目标分类。
+            model.tab = .completed
+            model.chosenGroup = group.uuid
+            model.draft = "新任务"
+            precondition(model.add() && model.tab == .pending && !model.isFolded(group))
+            precondition(model.isFolded(nil))
+            precondition(model.edit(model.todos[0], title: "编辑后", groupID: group.uuid, state: .cancelled))
+            model.tab = .deferred
+            model.chosenGroup = nil
+            model.draft = "不分类任务"
+            precondition(model.add() && model.tab == .pending && !model.isFolded(nil))
+        }
+        let model = try TodoViewModel(directory: directory, preferences: preferences)
+        let group = model.groups[0]
+        precondition(group.title == "改名后")
+        for page in TodoStatus.allCases {
+            model.tab = page
+            precondition(model.isFolded(group) == (page == .completed || page == .cancelled))
+            precondition(model.isFolded(model.groups[1]) == (page == .deferred))
+            precondition(model.isFolded(nil) == (page != .pending))
+        }
+        model.tab = .cancelled
+        model.removeGroup(group)
+        precondition(!model.isFolded(nil))
+        model.tab = .deferred
+        precondition(model.isFolded(nil))
+        print("PASS: independent group folds across four tabs, ungrouped, legacy state, rename, add, edit, reopen and delete")
     }
 
     @MainActor private static func testCountdowns(at directory: URL) throws {
