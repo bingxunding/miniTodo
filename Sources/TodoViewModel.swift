@@ -2,6 +2,14 @@ import Foundation
 import Combine
 import SwiftData
 
+struct TodoSection: Identifiable {
+    let group: TodoGroup?
+    let items: [TodoItem]
+    var id: String { Self.key(group?.uuid) }
+
+    static func key(_ id: UUID?) -> String { id?.uuidString ?? "ungrouped" }
+}
+
 @MainActor
 final class TodoViewModel: ObservableObject {
     private let container: ModelContainer
@@ -20,11 +28,16 @@ final class TodoViewModel: ObservableObject {
     @Published private var foldOverrides: [String: Bool] {
         didSet { preferences.set(foldOverrides, forKey: Self.foldsKey) }
     }
+    private static let orderKey = "sectionOrderByTab"
+    @Published private var sectionOrders: [String: [String]] {
+        didSet { preferences.set(sectionOrders, forKey: Self.orderKey) }
+    }
 
     init(directory: URL, preferences: UserDefaults = .standard) throws {
         container = try TodoDatabase.open(at: directory)
         self.preferences = preferences
         foldOverrides = preferences.dictionary(forKey: Self.foldsKey) as? [String: Bool] ?? [:]
+        sectionOrders = preferences.dictionary(forKey: Self.orderKey) as? [String: [String]] ?? [:]
         try refresh()
         finishExpiredCountdowns()
     }
@@ -125,9 +138,45 @@ final class TodoViewModel: ObservableObject {
         item.status == tab || canClear(item)
     }
 
+    private func sortedTasks(_ items: [TodoItem]) -> [TodoItem] {
+        items.sorted { ($0.pinPosition ?? 0, $0.position) > ($1.pinPosition ?? 0, $1.position) }
+    }
+
     func visible(_ groupID: UUID?) -> [TodoItem] {
-        todos.filter { $0.groupID == groupID && isVisible($0) }
-            .sorted { ($0.pinPosition ?? 0, $0.position) > ($1.pinPosition ?? 0, $1.position) }
+        sortedTasks(todos.filter { $0.groupID == groupID && isVisible($0) })
+    }
+
+    private var orderedSections: [TodoSection] {
+        let items = Dictionary(grouping: todos.filter { isVisible($0) }, by: \.groupID)
+        let all: [TodoGroup?] = groups + [nil]
+        var sections = all.map { TodoSection(group: $0, items: sortedTasks(items[$0?.uuid] ?? [])) }
+        guard let order = sectionOrders[tab.rawValue] else { return sections }
+
+        // 仅重排已记录的分类。新增分类保留默认位置，已删除的 ID 自动跳过。
+        var remaining = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
+        let saved = order.compactMap { remaining.removeValue(forKey: $0) }
+        let slots = sections.indices.filter { remaining[sections[$0].id] == nil }
+        for (index, section) in zip(slots, saved) { sections[index] = section }
+        return sections
+    }
+
+    var visibleSections: [TodoSection] {
+        orderedSections.filter { !$0.items.isEmpty }
+    }
+
+    @discardableResult
+    func reorderSection(_ id: String, to target: String) -> Bool {
+        let sections = orderedSections
+        let slots = sections.indices.filter { !sections[$0].items.isEmpty }
+        var visible = slots.map { sections[$0].id }
+        guard id != target, let from = visible.firstIndex(of: id),
+              let to = visible.firstIndex(of: target) else { return false }
+        visible.insert(visible.remove(at: from), at: to)
+        // 暂时没有任务的分类保留原位，切换页面或恢复任务时不会丢失顺序。
+        var order = sections.map(\.id)
+        for (index, key) in zip(slots, visible) { order[index] = key }
+        sectionOrders[tab.rawValue] = order
+        return true
     }
 
     func togglePin(_ item: TodoItem) {
@@ -164,7 +213,7 @@ final class TodoViewModel: ObservableObject {
     }
 
     private func foldKey(_ id: UUID?, in tab: TodoStatus) -> String {
-        "\(tab.rawValue).\(id?.uuidString ?? "ungrouped")"
+        "\(tab.rawValue).\(TodoSection.key(id))"
     }
 
     func isFolded(_ group: TodoGroup?) -> Bool {
@@ -245,6 +294,9 @@ final class TodoViewModel: ObservableObject {
             db.delete(group)
         }) {
             if chosenGroup == id { chosenGroup = nil }
+            if !sectionOrders.isEmpty {
+                sectionOrders = sectionOrders.mapValues { $0.filter { $0 != TodoSection.key(id) } }
+            }
             for page in TodoStatus.allCases {
                 let key = foldKey(id, in: page)
                 if foldOverrides[key] != nil { foldOverrides.removeValue(forKey: key) }

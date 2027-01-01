@@ -150,15 +150,15 @@ struct Board: View {
     }
 
     @ViewBuilder private var list: some View {
-        if model.todos.contains(where: { model.isVisible($0) }) {
+        let sections = model.visibleSections
+        if !sections.isEmpty {
             GeometryReader { viewport in
                 ScrollView {
                     VStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 11) {
-                            ForEach(model.groups, id: \.uuid) { group in
-                                section(group)
-                            }
-                            section(nil)
+                        ReorderableStack(ids: sections.map(\.id), spacing: 11, move: { from, to in
+                            model.reorderSection(sections[from].id, to: sections[to].id)
+                        }) { index, gesture in
+                            section(sections[index], reorder: gesture)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         // 只让最后一条任务下方的空白响应双击，保留任务的双击编辑。
                         Spacer(minLength: 0)
@@ -185,43 +185,42 @@ struct Board: View {
         }
     }
 
-    @ViewBuilder private func section(_ group: TodoGroup?) -> some View {
-        let items = model.visible(group?.uuid)
-        let folded = model.isFolded(group)
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                let completedCount = items.filter { model.canClear($0) }.count
-                HStack(spacing: 8) {
-                    groupTitle(group, folded: folded, count: items.count)
-                    if completedCount > 0 {
-                        Button {
-                            model.clearCompleted(items)
-                        } label: {
-                            Label("清除已完成 (\(completedCount))", systemImage: "archivebox")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Palette.done)
-                                .padding(.horizontal, 7).frame(height: 20)
-                                .background(.white.opacity(0.44), in: Capsule())
-                                .frame(height: 26).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                        .help("从本分类清除已勾选的任务，记录保留在“已完成”")
-                        .accessibilityLabel("清除本分类的 \(completedCount) 条已完成任务")
+    private func section(_ section: TodoSection, reorder: AnyGesture<DragGesture.Value>) -> some View {
+        let items = section.items
+        let folded = model.isFolded(section.group)
+        return VStack(alignment: .leading, spacing: 0) {
+            let completedCount = items.filter { model.canClear($0) }.count
+            HStack(spacing: 8) {
+                groupTitle(section, folded: folded, reorder: reorder)
+                if completedCount > 0 {
+                    Button {
+                        model.clearCompleted(items)
+                    } label: {
+                        Label("清除已完成 (\(completedCount))", systemImage: "archivebox")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Palette.done)
+                            .padding(.horizontal, 7).frame(height: 20)
+                            .background(.white.opacity(0.44), in: Capsule())
+                            .frame(height: 26).contentShape(Rectangle())
                     }
-                    Spacer(minLength: 0)
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .help("从本分类清除已勾选的任务，记录保留在“已完成”")
+                    .accessibilityLabel("清除本分类的 \(completedCount) 条已完成任务")
                 }
-                if !folded {
-                    TaskRows(items: items, model: model, editor: $editor) { item in
-                        controller.showCountdown(for: item, model: model)
-                    }
+                Spacer(minLength: 0)
+            }
+            if !folded {
+                TaskRows(items: items, model: model, editor: $editor) { item in
+                    controller.showCountdown(for: item, model: model)
                 }
-            }.padding(.horizontal, 2)
-        }
+            }
+        }.padding(.horizontal, 2)
     }
 
-    private func groupTitle(_ group: TodoGroup?, folded: Bool, count: Int) -> some View {
-        Button {
+    private func groupTitle(_ section: TodoSection, folded: Bool, reorder: AnyGesture<DragGesture.Value>) -> some View {
+        let group = section.group
+        return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
                 model.toggleGroup(group)
             }
@@ -232,12 +231,24 @@ struct Board: View {
                     .frame(width: 9)
                 Text(group?.title ?? "不分类").font(.system(size: 14, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
-                if folded { Text("\(count)").font(.caption).foregroundStyle(Palette.quiet) }
+                if folded { Text("\(section.items.count)").font(.caption).foregroundStyle(Palette.quiet) }
             }
             .frame(height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .highPriorityGesture(reorder)
+        .help("单击展开或收起，拖动调整分类顺序")
         .contextMenu {
+            let sections = model.visibleSections
+            if let index = sections.firstIndex(where: { $0.id == section.id }), sections.count > 1 {
+                Button("上移分类", systemImage: "arrow.up") {
+                    if index > 0 { model.reorderSection(section.id, to: sections[index - 1].id) }
+                }.disabled(index == 0)
+                Button("下移分类", systemImage: "arrow.down") {
+                    if index + 1 < sections.count { model.reorderSection(section.id, to: sections[index + 1].id) }
+                }.disabled(index + 1 == sections.count)
+                Divider()
+            }
             if let group {
                 Button("重命名分类…") { editor = .group(group) }
                 Button("删除分类…") { editor = .eraseGroup(group) }

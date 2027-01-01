@@ -1,19 +1,21 @@
 import SwiftUI
 
-private struct RowFrames: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+private struct RowFrames<ID: Hashable>: PreferenceKey {
+    static var defaultValue: [ID: CGRect] { [:] }
+    static func reduce(value: inout [ID: CGRect], nextValue: () -> [ID: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
 
-struct TaskRows: View {
-    let items: [TodoItem]
-    @ObservedObject var model: TodoViewModel
-    @Binding var editor: Editor?
-    let showCountdown: (TodoItem) -> Void
+// 分类和任务各用独立的坐标空间。只把拖动手势挂在标题上，按钮仍能单独响应。
+struct ReorderableStack<ID: Hashable, Content: View>: View {
+    let ids: [ID]
+    var spacing: CGFloat = 0
+    var canMove: (Int, Int) -> Bool = { _, _ in true }
+    let move: (Int, Int) -> Void
+    @ViewBuilder let content: (Int, AnyGesture<DragGesture.Value>) -> Content
     @Namespace private var space
-    @State private var frames: [UUID: CGRect] = [:]
+    @State private var frames: [ID: CGRect] = [:]
     @GestureState private var drag: Move?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -32,12 +34,10 @@ struct TaskRows: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.uuid) { index, item in
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 let active = drag?.from == index
-                TaskLine(item: item, model: model, editor: $editor,
-                         previous: neighbor(index - 1, of: item), next: neighbor(index + 1, of: item),
-                         reorder: reorderGesture(from: index)) { showCountdown(item) }
+                content(index, reorderGesture(from: index))
                     .background {
                         if active {
                             RoundedRectangle(cornerRadius: 8)
@@ -50,38 +50,57 @@ struct TaskRows: View {
                     // 测量原始行框，避免预览位移反过来影响命中位置。长标题也按实际高度移动。
                     .background {
                         GeometryReader { row in
-                            Color.clear.preference(key: RowFrames.self, value: [item.uuid: row.frame(in: .named(space))])
+                            Color.clear.preference(key: RowFrames<ID>.self, value: [id: row.frame(in: .named(space))])
                         }
                     }
                     .zIndex(active ? 1 : 0)
             }
         }
         .coordinateSpace(name: space)
-        .onPreferenceChange(RowFrames.self) { frames = $0 }
+        .onPreferenceChange(RowFrames<ID>.self) { frames = $0 }
+    }
+
+    private func destination(at point: CGPoint, from index: Int) -> Int? {
+        ids.indices.first { i in
+            canMove(index, i) && frames[ids[i]]?.insetBy(dx: 0, dy: -spacing / 2).contains(point) == true
+        }
+    }
+
+    private func reorderGesture(from index: Int) -> AnyGesture<DragGesture.Value> {
+        let gesture = DragGesture(minimumDistance: 5, coordinateSpace: .named(space))
+            .updating($drag) { value, state, _ in
+                guard let frame = frames[ids[index]],
+                      let target = destination(at: value.location, from: index) else { state = nil; return }
+                state = Move(from: index, to: target, translation: value.translation.height, height: frame.height + spacing)
+            }
+            .onEnded { value in
+                guard let target = destination(at: value.location, from: index), target != index else { return }
+                move(index, target)
+            }
+        return AnyGesture(gesture)
+    }
+}
+
+struct TaskRows: View {
+    let items: [TodoItem]
+    @ObservedObject var model: TodoViewModel
+    @Binding var editor: Editor?
+    let showCountdown: (TodoItem) -> Void
+
+    var body: some View {
+        ReorderableStack(ids: items.map(\.uuid),
+                         canMove: { items[$0].isPinned == items[$1].isPinned },
+                         move: { model.reorder(items[$0], to: items[$1]) }) { index, gesture in
+            let item = items[index]
+            TaskLine(item: item, model: model, editor: $editor,
+                     previous: neighbor(index - 1, of: item), next: neighbor(index + 1, of: item),
+                     reorder: gesture) { showCountdown(item) }
+        }
     }
 
     private func neighbor(_ index: Int, of item: TodoItem) -> TodoItem? {
         guard items.indices.contains(index), items[index].isPinned == item.isPinned else { return nil }
         return items[index]
-    }
-
-    private func destination(at point: CGPoint, from index: Int) -> Int? {
-        items.indices.first { i in
-            items[i].isPinned == items[index].isPinned && frames[items[i].uuid]?.contains(point) == true
-        }
-    }
-
-    private func reorderGesture(from index: Int) -> some Gesture {
-        DragGesture(minimumDistance: 5, coordinateSpace: .named(space))
-            .updating($drag) { value, state, _ in
-                guard let frame = frames[items[index].uuid],
-                      let target = destination(at: value.location, from: index) else { state = nil; return }
-                state = Move(from: index, to: target, translation: value.translation.height, height: frame.height)
-            }
-            .onEnded { value in
-                guard let target = destination(at: value.location, from: index) else { return }
-                model.reorder(items[index], to: items[target])
-            }
     }
 }
 

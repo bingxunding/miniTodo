@@ -86,7 +86,64 @@ struct StoreTests {
         try testPausing(at: root.appending(path: "pausing"))
         try testOrdering(at: root.appending(path: "ordering"))
         try testFolding(at: root.appending(path: "folding"), preferences: preferences)
+        try testSectionOrder(at: root.appending(path: "section-order"), preferences: preferences)
         print("PASS: new store, legacy migration, unique tasks, CRUD, four states, groups, reopen, no re-import, bad data recovery")
+    }
+
+    @MainActor private static func testSectionOrder(at directory: URL, preferences: UserDefaults) throws {
+        let ungrouped = TodoSection.key(nil)
+        let a: String, b: String, c: String
+        let taskOrder: [UUID]
+        do {
+            let model = try TodoViewModel(directory: directory, preferences: preferences)
+            let groups = model.groups
+            a = groups[0].uuid.uuidString
+            b = groups[1].uuid.uuidString
+            c = groups[2].uuid.uuidString
+            func add(_ group: TodoGroup?) -> TodoItem {
+                model.chosenGroup = group?.uuid
+                model.draft = "任务"
+                precondition(model.add())
+                return model.todos[0]
+            }
+            let pinned = add(groups[0])
+            model.togglePin(pinned)
+            _ = add(groups[0])
+            let hidden = add(groups[1])
+            _ = add(groups[2])
+            _ = add(nil)
+            for group in groups.prefix(3) { model.move(add(group), to: .deferred) }
+            taskOrder = model.visible(groups[0].uuid).map(\.uuid)
+            model.toggleGroup(groups[0])
+            precondition(model.visibleSections.map(\.id) == [a, b, c, ungrouped])
+            model.move(hidden, to: .deferred)
+            precondition(!model.reorderSection(a, to: a) && !model.reorderSection(b, to: c))
+            precondition(model.reorderSection(ungrouped, to: a))
+            precondition(model.visibleSections.map(\.id) == [ungrouped, a, c])
+            model.move(hidden, to: .pending)
+            precondition(model.visibleSections.map(\.id) == [ungrouped, b, a, c])
+            precondition(model.reorderSection(ungrouped, to: c))
+            precondition(model.saveGroup(groups[0], text: "新名称"))
+            precondition(model.visibleSections.map(\.id) == [b, a, c, ungrouped])
+            model.tab = .deferred
+            precondition(model.visibleSections.map(\.id) == [a, b, c])
+            precondition(model.reorderSection(c, to: a))
+        }
+        let model = try TodoViewModel(directory: directory, preferences: preferences)
+        precondition(model.visibleSections.map(\.id) == [b, a, c, ungrouped])
+        precondition(model.isFolded(model.groups[0]))
+        let tasks = model.visibleSections[1].items
+        precondition(tasks.map(\.uuid) == taskOrder && tasks[0].isPinned)
+        model.tab = .deferred
+        precondition(model.visibleSections.map(\.id) == [c, a, b])
+        model.removeGroup(model.groups[0])
+        precondition(model.visibleSections.map(\.id) == [c, b, ungrouped])
+        precondition(model.saveGroup(nil, text: "新分类"))
+        let newID = model.chosenGroup!.uuidString
+        model.draft = "新任务"
+        precondition(model.add())
+        precondition(model.visibleSections.map(\.id) == [b, c, newID, ungrouped])
+        print("PASS: section order, hidden and ungrouped sections, tabs, restart, folds, pinned tasks, rename, delete and add")
     }
 
     @MainActor private static func testFolding(at directory: URL, preferences: UserDefaults) throws {
